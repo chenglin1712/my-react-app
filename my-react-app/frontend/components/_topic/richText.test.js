@@ -24,6 +24,15 @@ describe('safeHref', () => {
     expect(safeHref(`mailto:help@example.org?subject=${'a'.repeat(101)}`)).toBeNull();
   });
 
+  // 稽核 WP-11 驗證：瀏覽器解析網址會吃掉 tab／換行、把 /\ 當 //，字串比對擋不住
+  test('藏在控制字元、反斜線、點段後面的協定相對網址不是連結', () => {
+    ['/\n/evil.com', '/\t/evil.com', '/\r/evil.com', '/.//evil.com', '/\\evil.com', '//evil.com',
+      'javascript:alert(1)', '/\u0000/evil.com'].forEach((value) => {
+      expect(safeHref(value), JSON.stringify(value)).toBeNull();
+    });
+    expect(safeHref('/topics/12?x=1#a')).toEqual({ href: '/topics/12?x=1#a', external: false });
+  });
+
   test('其餘一律不是連結', () => {
     ['javascript:alert(1)', 'data:text/html,x', 'http://example.org', '//evil.example', '/a\\b',
       'https://u:p@example.org', '', '   ', 'quiz/select', null, undefined, 3, {}].forEach((value) => {
@@ -61,6 +70,19 @@ describe('formatArticleDate', () => {
   test('日期格式化，格式不對回空字串', () => {
     expect(formatArticleDate('2026-10-09')).toBe('2026 年 10 月 9 日');
     ['', null, undefined, '2026/10/09', '20261009', 'Invalid Date', 5].forEach((value) => expect(formatArticleDate(value), String(value)).toBe(''));
+  });
+
+  // 稽核 FE2-04：帶時區的時間換成台灣日期；UTC 前一日 16:00 起在台灣已經是隔天
+  test('帶時區的時間以台灣日期顯示，凌晨 0–8 點不會變成前一天', () => {
+    expect(formatArticleDate('2026-10-18T16:00:00Z')).toBe('2026 年 10 月 19 日');
+    expect(formatArticleDate('2026-10-18T23:59:59.123Z')).toBe('2026 年 10 月 19 日');
+    expect(formatArticleDate('2026-10-18T15:59:59Z')).toBe('2026 年 10 月 18 日');
+    expect(formatArticleDate('2026-10-19T00:30:00+08:00')).toBe('2026 年 10 月 19 日');
+    expect(formatArticleDate('2026-12-31T16:30:00Z')).toBe('2027 年 1 月 1 日');
+  });
+
+  test('不帶時區的時間、不存在的日期不顯示', () => {
+    ['2026-10-18T16:00:00', '2026-13-40T00:00:00Z', '2026-10-18T16:00:00Zjunk'].forEach((value) => expect(formatArticleDate(value), value).toBe(''));
   });
 });
 

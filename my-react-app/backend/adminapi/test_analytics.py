@@ -327,11 +327,37 @@ class DashboardAnalyticsTest(TestCase):
         with _as_role(EDITOR) as headers:
             resp = self._get('?date_range=7d', headers)
         by_date = {row["date"]: row["count"] for row in resp.json()["daily_active_users"]}
-        today = timezone.localdate()
+        # 稽核 WP-11 驗證：service 用台灣日期切日，「今天」也要用台灣日期（不能用 UTC 的 localdate()）
+        today = timezone.localdate(timezone=svc.ANALYTICS_TZ)
         self.assertEqual(by_date[today.isoformat()], 2)
         self.assertEqual(by_date[(today - timedelta(days=3)).isoformat()], 1)
         # 沒有事件的日期要補 0，不能整個缺席。
         self.assertEqual(by_date[(today - timedelta(days=1)).isoformat()], 0)
+
+    @patch("adminapi.firebase_ops.get_firestore_client")
+    @patch("adminapi.firebase_ops.list_all_firebase_users")
+    def test_daily_active_users_today_follows_taipei_date_across_utc_midnight(self, mock_users, mock_client_fn):
+        # 稽核 WP-11 驗證：台灣 0–8 點（UTC 16:00–24:00）UTC 日期比台灣日期慢一天，
+        # 「今天」必須以台灣日期為準；凍結在兩個時間點都要通過。
+        mock_users.return_value = []
+        mock_client_fn.return_value = MagicMock(get_all=MagicMock(return_value=[]))
+        for frozen in (
+            datetime(2026, 11, 26, 16, 5, tzinfo=dt_timezone.utc),  # 台灣 11/27 00:05
+            datetime(2026, 11, 26, 8, 0, tzinfo=dt_timezone.utc),   # 台灣 11/26 16:00
+        ):
+            with self.subTest(frozen=frozen.isoformat()), patch("django.utils.timezone.now", return_value=frozen):
+                UsageEvent.objects.all().delete()
+                cache.clear()
+                _make_event("page_view", days_ago=0, uid="uid1")
+                _make_event("quiz_session", days_ago=0, uid="uid1")
+                _make_event("page_view", days_ago=0, uid="uid2")
+                with _as_role(EDITOR) as headers:
+                    resp = self._get('?date_range=7d', headers)
+                by_date = {row["date"]: row["count"] for row in resp.json()["daily_active_users"]}
+                today = timezone.localdate(timezone=svc.ANALYTICS_TZ)
+                self.assertEqual(today, frozen.astimezone(svc.ANALYTICS_TZ).date())
+                self.assertEqual(by_date[today.isoformat()], 2)
+                self.assertEqual(by_date[(today - timedelta(days=1)).isoformat()], 0)
 
     @patch("adminapi.firebase_ops.get_firestore_client")
     @patch("adminapi.firebase_ops.list_all_firebase_users")
@@ -372,7 +398,7 @@ class DashboardAnalyticsTest(TestCase):
     @patch("adminapi.firebase_ops.get_firestore_client")
     @patch("adminapi.firebase_ops.list_all_firebase_users")
     def test_daily_new_registrations_uses_join_date_and_fills_gaps(self, mock_users, mock_client_fn):
-        today = timezone.localdate()
+        today = timezone.localdate(timezone=svc.ANALYTICS_TZ)
         join_date_today = datetime.combine(today, datetime.min.time(), tzinfo=dt_timezone.utc).isoformat()
         two_days_ago = today - timedelta(days=2)
         join_date_past = datetime.combine(two_days_ago, datetime.min.time(), tzinfo=dt_timezone.utc).isoformat()
@@ -815,7 +841,7 @@ class RetentionAnalyticsTest(TestCase):
     @patch("adminapi.firebase_ops.get_firestore_client")
     @patch("adminapi.firebase_ops.list_all_firebase_users")
     def test_users_grouped_by_join_week_and_retention_counts_any_event_type(self, mock_users, mock_client_fn):
-        today = timezone.localdate()
+        today = timezone.localdate(timezone=svc.ANALYTICS_TZ)
         this_monday = _monday_of(today)
         one_week_ago_monday = this_monday - timedelta(days=7)
         two_weeks_ago_monday = this_monday - timedelta(days=14)
@@ -877,7 +903,7 @@ class RetentionAnalyticsTest(TestCase):
     def test_retention_weeks_capped_at_max_weeks(self, mock_users, mock_client_fn):
         # 世代加入時間很久遠（300 天前，遠超過 12 週上限），週次陣列長度
         # 應該被裁切成 12（0~11），不能無限成長。
-        old_monday = _monday_of(timezone.localdate() - timedelta(days=300))
+        old_monday = _monday_of(timezone.localdate(timezone=svc.ANALYTICS_TZ) - timedelta(days=300))
         mock_users.return_value = [_fake_user_record("uid1", created=1700000000000)]
         mock_client = MagicMock()
         mock_client.get_all.return_value = [_fake_snapshot("uid1", {"joinDate": self._iso(old_monday)})]

@@ -33,6 +33,10 @@ describe('pickFeaturedTopics', () => {
       'javascript:alert(1)': null,
       'data:image/png;base64,AAAA': null,
       '/a\\b.jpg': null,
+      // 稽核 FE2-10：解析後變成協定相對網址、夾帶帳密、反斜線開頭的寫法也不收
+      '/.//evil.example/a.jpg': null,
+      '/\\evil.example/a.jpg': null,
+      'https://user:pw@evil.example/a.jpg': null,
       '': null,
     };
     Object.entries(urls).forEach(([input, expected]) => {

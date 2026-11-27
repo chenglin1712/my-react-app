@@ -47,7 +47,7 @@ class JoinDateCacheTest(TestCase):
     def setUp(self):
         svc.clear_join_date_cache()
         self.addCleanup(svc.clear_join_date_cache)
-        self.today = timezone.localdate()
+        self.today = timezone.localdate(timezone=svc.ANALYTICS_TZ)
 
     def test_registrations_and_retention_share_one_scan_within_the_ttl(self):
         p1, p2, calls = _firebase({"a": _iso(self.today), "b": _iso(self.today - timedelta(days=9)), "c": None})
@@ -94,7 +94,7 @@ class RetentionEventsTest(TestCase):
         self.addCleanup(svc.clear_join_date_cache)
 
     def test_many_events_per_day_count_one_activity_and_outsiders_are_ignored(self):
-        today = timezone.localdate()
+        today = timezone.localdate(timezone=svc.ANALYTICS_TZ)
         cohort_day = today - timedelta(days=15)
         p1, p2, _ = _firebase({"u1": _iso(cohort_day), "u2": _iso(cohort_day)})
         week1 = timezone.make_aware(datetime.combine(cohort_day + timedelta(days=7), datetime.min.time()))
@@ -114,7 +114,7 @@ class RetentionEventsTest(TestCase):
         self.assertEqual(by_offset.get(1), 1)
 
     def test_no_in_clause_is_built_from_the_cohort(self):
-        today = timezone.localdate()
+        today = timezone.localdate(timezone=svc.ANALYTICS_TZ)
         uids = {f"u{i}": _iso(today - timedelta(days=20)) for i in range(1200)}      # 超過 SQLite 的 999 參數上限
         p1, p2, _ = _firebase(uids)
         with p1, p2:
@@ -156,7 +156,7 @@ class RetentionLowerBoundTest(TestCase):
         self.addCleanup(svc.clear_join_date_cache)
 
     def test_events_before_the_earliest_cohort_are_not_read(self):
-        today = timezone.localdate()
+        today = timezone.localdate(timezone=svc.ANALYTICS_TZ)
         join = today - timedelta(days=15)
         p1, p2, _ = _firebase({"u1": _iso(join)})
         old = timezone.make_aware(datetime.combine(join - timedelta(days=60), datetime.min.time()))

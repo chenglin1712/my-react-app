@@ -3,14 +3,19 @@ serializer（跨 Announcement 與題庫內容都會用到，見 quizbank.py 的
 QuizVocabItemSerializer 等——放在這裡是因為 Announcement 是最早、最典型
 的送審流程使用者，不是這兩個 serializer 只服務 Announcement）。"""
 from collections.abc import Mapping
+from zoneinfo import ZoneInfo
 
 from config.tribes import TRIBE_IDS
 
+from django.utils import timezone
 from rest_framework import serializers
 
 from ..models import Announcement, ExamScheduleOverride, FeaturedTopic, HomepageConfig, ContactPage, PrivacyPolicy, PromoVideo
 from ..promo_media import public_media_url
 from ..validators import normalize_marquee_items, normalize_story_steps, validate_cloudinary_image_url
+
+# 前台讀者在台灣：對外顯示的「哪一天」一律用台灣日期（稽核 BE2b-09）
+_TAIPEI = ZoneInfo("Asia/Taipei")
 
 
 class AnnouncementSerializer(serializers.ModelSerializer):
@@ -121,8 +126,10 @@ class PublicFeaturedTopicDetailSerializer(serializers.ModelSerializer):
         ]
 
     def get_published_at(self, obj):
-        # 核准時間就是上線時間；從沒經過審核流程的資料退回建立時間
-        return (obj.reviewed_at or obj.created_at).date().isoformat()
+        # 核准時間就是上線時間；從沒經過審核流程的資料退回建立時間。
+        # 稽核 FE2-04／BE2b-09：全站 TIME_ZONE 是 UTC，直接 .date() 取的是 UTC 日期，
+        # 台灣凌晨 0–8 點核准的專題會顯示成前一天；讀者都在台灣，改以台灣日期輸出。
+        return timezone.localtime(obj.reviewed_at or obj.created_at, _TAIPEI).date().isoformat()
 
 
 class RejectSerializer(serializers.Serializer):
@@ -360,17 +367,32 @@ class PromoVideoSerializer(serializers.ModelSerializer):
 
 
 class PublicAnnouncementSerializer(serializers.ModelSerializer):
+    # 稽核 FE2-01／FE2-09：列表不帶完整內文（首頁只顯示 4 則標題，原本每則都附整篇 body），
+    # 只告訴前台「有沒有內文」，要讀內文時再打單則端點（PublicAnnouncementDetailSerializer）。
+    has_body = serializers.SerializerMethodField()
+
     class Meta:
         model = Announcement
         # 給首頁公開讀取用（見 views.py 的 public_announcement_list，任何人
         # 不需登入即可打）：只給前台會用到的展示欄位，刻意不含 status／
         # created_by／submitted_by／reviewed_by／review_comment 這些後台
         # 工作流程與人員資訊——沒有理由讓匿名訪客看到是誰審核、誰寫的內部意見。
+        # tribes 前台沒有用到（稽核 FE2-09），一併拿掉。
         fields = [
-            'id', 'title', 'body', 'category', 'tribes',
+            'id', 'title', 'category',
             'cover_image_url', 'link_url', 'is_pinned', 'publish_at',
-            'display_date_text', 'source_tag',
+            'display_date_text', 'source_tag', 'has_body',
         ]
+
+    def get_has_body(self, obj):
+        return bool((obj.body or '').strip())
+
+
+class PublicAnnouncementDetailSerializer(PublicAnnouncementSerializer):
+    """單則公告（稽核 FE2-01）：列表欄位再加上內文。內文是後台純文字欄位，前台以純文字顯示、不當 HTML。"""
+
+    class Meta(PublicAnnouncementSerializer.Meta):
+        fields = PublicAnnouncementSerializer.Meta.fields + ['body']
 
 
 class PrivacyPolicySerializer(serializers.ModelSerializer):

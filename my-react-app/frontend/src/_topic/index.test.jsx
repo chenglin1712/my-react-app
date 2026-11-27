@@ -86,11 +86,56 @@ describe('本期專題文章頁', () => {
     expect(external).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  test('只有標題沒有內文的專題也有文章頁，只是正文區是空的', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => respond(200, { ...ARTICLE, content: {} })));
+  // 稽核 FE2-14：後端詳情只檢查已發布，不檢查內文，正文區不能留白
+  test('已發布但沒有內文的專題：文章頁照常有標題，正文區顯示「內容籌備中」', async () => {
+    const empties = [
+      {},
+      null,
+      { type: 'doc', content: [] },
+      { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '   ' }] }, { type: 'paragraph' }] },
+    ];
+    for (const content of empties) {
+      vi.stubGlobal('fetch', vi.fn(() => respond(200, { ...ARTICLE, content })));
+      const view = renderAt();
+      expect(await screen.findByRole('heading', { level: 1, name: '織紋裡的語言' })).toBeInTheDocument();
+      const body = view.container.querySelector('.tpage-body');
+      expect(body, JSON.stringify(content)).toHaveTextContent('內容籌備中，請稍後再來。');
+      view.unmount();
+    }
+  });
+
+  test('有內文時不顯示籌備中說明', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => respond(200, ARTICLE)));
+    renderAt();
+    expect(await screen.findByText('第一段')).toBeInTheDocument();
+    expect(screen.queryByText('內容籌備中，請稍後再來。')).toBeNull();
+  });
+
+  test('內文只有一張圖也算有內容，不顯示籌備中', async () => {
+    const content = { type: 'doc', content: [{ type: 'image', attrs: { src: 'https://res.cloudinary.com/demo/body.jpg', alt: '只有圖' } }] };
+    vi.stubGlobal('fetch', vi.fn(() => respond(200, { ...ARTICLE, content })));
+    renderAt();
+    expect(await screen.findByAltText('只有圖')).toBeInTheDocument();
+    expect(screen.queryByText('內容籌備中，請稍後再來。')).toBeNull();
+  });
+
+  // 稽核 FE2-17：頭圖與首頁專題卡片用同一支網址檢查
+  test('頭圖網址不合格（javascript:、協定相對、反斜線、http）：不輸出圖區，文章照常', async () => {
+    for (const image_url of ['javascript:alert(1)', '//evil.example/a.jpg', '/\\evil.example/a.jpg', 'http://example.org/a.jpg', 'data:image/png;base64,AAAA']) {
+      vi.stubGlobal('fetch', vi.fn(() => respond(200, { ...ARTICLE, image_url })));
+      const view = renderAt();
+      await screen.findByRole('heading', { level: 1 });
+      expect(view.container.querySelector('.tpage-figure'), image_url).toBeNull();
+      expect(screen.getByText('第一段')).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  test('頭圖是合格的 https 網址：照常顯示', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => respond(200, ARTICLE)));
     const { container } = renderAt();
-    expect(await screen.findByRole('heading', { level: 1, name: '織紋裡的語言' })).toBeInTheDocument();
-    expect(container.querySelector('.tpage-body').children.length).toBe(0);
+    await screen.findByRole('heading', { level: 1 });
+    expect(container.querySelector('.tpage-figure img')).toHaveAttribute('src', ARTICLE.image_url);
   });
 
   test('沒有圖、導言、署名時對應區塊整個不輸出，不留空框', async () => {

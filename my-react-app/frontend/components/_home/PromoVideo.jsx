@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { useReducedMotion } from "../../src/hooks/useReducedMotion";
-import { formatClock } from "./promoVideoContent";
+import { formatClock, prefersDataSaving } from "./promoVideoContent";
 import "../../static/css/_home/promoVideo.css";
 
 // 瀏覽器擋下自動播放（NotAllowedError）不是故障：停在暫停，控制列有播放鈕。
@@ -16,13 +16,21 @@ function playSafely(el, onUnsupported) {
  * 首頁宣傳影片（HOMEPAGE_CONTRACT.md 4.1、4.3，決定 D3）。
  * - 進入畫面才載入影片，離開畫面自動暫停；使用者自己按暫停、或影片已播完，就不會被自動續播。
  * - 靜音自動播放，旁邊有看得見的「開啟聲音」與「暫停」按鈕（44px，附文字）。
- * - 使用者設定減少動態：不自動播放，只顯示封面與播放鈕；按下去才載入並播放（有聲音）。
+ * - 使用者設定減少動態，或需要省流量（省流量模式、2G／3G、prefers-reduced-data，稽核 FE2-06）：
+ *   不自動播放，只顯示封面與播放鈕；按下去才載入並播放（有聲音）。
+ * - 只先抓中繼資料（preload="metadata"，稽核 FE2-06）：影片最多 150MB，第一屏不該一進來就搶頻寬整支下載。
+ * - 使用者開了聲音後捲離畫面（自動暫停）再捲回來，只恢復「靜音」播放（稽核 FE2-12）：
+ *   開聲音的意願只在影片還在畫面內時有效，不在使用者沒操作時突然出聲。
  * - 無法播放（available 為 false、載入或播放失敗）：留著封面，顯示文字說明與重試（缺檔時沒有重試），
  *   並展開逐字稿。字幕選填，有才掛上；標題、說明、逐字稿一律純文字。
  * 呼叫端傳入 pickPromoVideo() 整理過的資料，沒有影片時不渲染這個元件。
  */
 const HomePromoVideo = ({ video }) => {
     const reduced = useReducedMotion();
+    // 稽核 FE2-06：省流量判斷只在掛載時做一次；連線型態中途改變不重新判斷，免得已經在播的影片突然被換掉
+    const [dataSaving] = useState(() => prefersDataSaving());
+    // 減少動態與省流量走同一條路徑：不自動載入、不自動播放
+    const noAutoplay = reduced || dataSaving;
     const stageRef = useRef(null);
     const videoRef = useRef(null);
     // 使用者自己按過暫停、或影片已播完：離開再回到畫面時不自動續播
@@ -46,40 +54,48 @@ const HomePromoVideo = ({ video }) => {
         if (!stage || failed) return undefined;
         if (typeof IntersectionObserver === "undefined") {
             inViewRef.current = true;
-            if (!reduced) setMounted(true);
+            if (!noAutoplay) setMounted(true);
             return undefined;
         }
         const observer = new IntersectionObserver(([entry]) => {
             const el = videoRef.current;
             inViewRef.current = entry.isIntersecting;
             if (entry.isIntersecting) {
-                if (reduced) return;
+                if (noAutoplay) return;
                 if (!el) setMounted(true);
-                else if (!userPausedRef.current && !endedRef.current && el.paused) playSafely(el, () => setFailed(true));
+                else if (!userPausedRef.current && !endedRef.current && el.paused) {
+                    // 稽核 FE2-12：這是程式自動恢復，不是使用者按的，一律先改回靜音再播；
+                    // 使用者要聽聲音就再按一次「開啟聲音」
+                    if (!el.muted) {
+                        el.muted = true;
+                        setMuted(true);
+                    }
+                    playSafely(el, () => setFailed(true));
+                }
             } else if (el && !el.paused) {
                 el.pause();
             }
         }, { threshold: 0.25 });
         observer.observe(stage);
         return () => observer.disconnect();
-    }, [reduced, failed]);
+    }, [noAutoplay, failed]);
 
     // muted 屬性在不同瀏覽器對動態改值的處理不一，直接寫到元素上
     useEffect(() => {
         if (videoRef.current) videoRef.current.muted = muted;
     }, [muted, mounted, attempt]);
 
-    // video 掛載後才決定要不要播放：使用者按的一定播；自動播放只在仍然看得到、且沒有要求減少動態時
+    // video 掛載後才決定要不要播放：使用者按的一定播；自動播放只在仍然看得到、且沒有要求減少動態或省流量時
     useEffect(() => {
         const el = videoRef.current;
         if (!el || failed) return;
-        if (userStartRef.current || (inViewRef.current && !reduced)) playSafely(el, () => setFailed(true));
-    }, [mounted, attempt, failed, reduced]);
+        if (userStartRef.current || (inViewRef.current && !noAutoplay)) playSafely(el, () => setFailed(true));
+    }, [mounted, attempt, failed, noAutoplay]);
 
     const togglePlay = () => {
         const el = videoRef.current;
         if (!el) {
-            // 封面上的播放鈕（減少動態、或還沒進入畫面）：這是使用者的操作，可以直接帶聲音播放
+            // 封面上的播放鈕（減少動態、省流量、或還沒進入畫面）：這是使用者的操作，可以直接帶聲音播放
             userPausedRef.current = false;
             endedRef.current = false;
             userStartRef.current = true;
@@ -137,7 +153,7 @@ const HomePromoVideo = ({ video }) => {
                         aria-label={video.title || "宣傳影片"}
                         muted={muted}
                         playsInline
-                        preload="auto"
+                        preload="metadata"
                         onPlay={() => { endedRef.current = false; setPlaying(true); }}
                         onPause={() => setPlaying(false)}
                         onEnded={() => { endedRef.current = true; setPlaying(false); }}
@@ -217,8 +233,9 @@ const HomePromoVideo = ({ video }) => {
 };
 
 /**
- * 後台還沒設定宣傳影片時的示意卡（對齊設計稿）：純裝飾、沒有可按的東西，
- * 不放假的播放鈕；版面先佔好，之後上傳影片就換成上面的播放器。
+ * 後台還沒設定宣傳影片時的示意卡（對齊設計稿）：純裝飾、沒有可按的東西，不放假的播放鈕。
+ * 稽核 FE2-02：只在開發環境用來看版面；正式站沒有影片時改走主打圖卡（hero_*），再沒有就不輸出，
+ * 不讓訪客看到「示意影片／這裡之後放正式影片」（HOMEPAGE_CONTRACT.md 2.3、4.3）。
  */
 export const HomePromoPlaceholder = () => (
     <section className="home-promo home-promo--placeholder" aria-label="宣傳影片（尚未上傳）">

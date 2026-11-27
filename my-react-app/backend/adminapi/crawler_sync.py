@@ -8,6 +8,7 @@
 import hashlib
 import logging
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
@@ -21,6 +22,10 @@ from .validators import validate_internal_or_https_link
 logger = logging.getLogger(__name__)
 
 _EXTERNAL_ID_MAX_LENGTH = 255
+
+# 稽核 BE2b-09：tacp 給的日期與不帶時區的時間都是台灣當地時間。原本用全站預設時區（UTC）解讀，
+# 純日期的結束日會多掛到隔天早上 8 點才下架，不帶時區的時間整整晚 8 小時；顯示日期也改以台灣日期切。
+_TAIPEI = ZoneInfo("Asia/Taipei")
 
 
 def _safe_external_id(source_key):
@@ -53,7 +58,7 @@ def _parse_aware_datetime(value):
             return None
         dt = datetime.combine(d, datetime.min.time())
     if timezone.is_naive(dt):
-        dt = timezone.make_aware(dt, timezone.get_default_timezone())
+        dt = timezone.make_aware(dt, _TAIPEI)
     return dt
 
 
@@ -82,12 +87,12 @@ def _parse_unpublish_at(value):
     d = parse_date(value)
     if d is not None:
         next_day_start = datetime.combine(d + timedelta(days=1), datetime.min.time())
-        return timezone.make_aware(next_day_start, timezone.get_default_timezone())
+        return timezone.make_aware(next_day_start, _TAIPEI)
     dt = parse_datetime(value)
     if dt is None:
         return None
     if timezone.is_naive(dt):
-        dt = timezone.make_aware(dt, timezone.get_default_timezone())
+        dt = timezone.make_aware(dt, _TAIPEI)
     return dt
 
 
@@ -132,7 +137,8 @@ def _format_display_date(start_raw, end_raw):
         if not raw:
             return None
         dt = _parse_aware_datetime(raw)
-        return dt.strftime('%Y-%m-%d') if dt else str(raw)
+        # 帶時區的時間（例如 ...Z）要先換成台灣時間再取日期，否則台灣凌晨的活動會顯示成前一天（稽核 BE2b-09）
+        return dt.astimezone(_TAIPEI).strftime('%Y-%m-%d') if dt else str(raw)
     start = _fmt(start_raw)
     end = _fmt(end_raw)
     if start and end and end != start:

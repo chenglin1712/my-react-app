@@ -75,8 +75,37 @@ describe("首頁捲動敘事樣式", () => {
     expect(s).toMatch(/position:\s*static/);
     expect(s).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
     expect(find(".home-story__step", /max-width:\s*900px/).body).toMatch(/opacity:\s*1/);
-    expect(find(".home-story__step p", /max-width:\s*900px/).body).toMatch(/max-height:\s*96px/);
+    // FE2-08：堆疊版說明用自然高度（原本固定 96px，80 字在窄欄或放大字級時會被截斷）
+    expect(find(".home-story__step p, .home-story__step.is-on p", /max-width:\s*900px/).body).toMatch(/max-height:\s*none/);
     expect(find(".home-story__layer:not(.is-first)", /max-width:\s*900px/).body).toMatch(/display:\s*none/);
+  });
+
+  it("FE2-08：桌面展開的說明上限用 em（跟著字級放大），沒有像素上限", () => {
+    expect(find(".home-story__step.is-on p").body).toMatch(/max-height:\s*\d+(?:\.\d+)?em/);
+    expect(css).not.toMatch(/max-height:\s*96px/);
+  });
+
+  it("FE2-07：矮視窗收緊右欄、太矮改堆疊版；右欄放不下時不裁掉頭尾", () => {
+    // 堆疊版的斷點同時看寬度與高度（em，放大預設字級也算），與 HomeStory.jsx 的 WIDE 互補
+    expect(raw).toMatch(/@media \(max-width: 900px\), \(max-height: 36\.25em\)/);
+    expect(readFileSync(join(ROOT, "..", "..", "components", "_home", "HomeStory.jsx"), "utf8")).toMatch(/\(min-width: 901px\) and \(min-height: 36\.3125em\)/);
+    // 收緊版只給桌面寬（不是 900px 以下）且高度 50em 以下：外層 @media not all and (max-width: 900px)、內層 max-height
+    expect(raw).toMatch(/@media not all and \(max-width: 900px\) \{\s*@media \(max-height: 50em\) \{/);
+    const tight = /max-height:\s*50em/;
+    expect(find(".home-story__stage", tight).body).toMatch(/min-height:\s*0/);
+    expect(find(".home-story__copy", tight).body).toMatch(/padding-block:\s*clamp\(/);
+    expect(find(".home-story[data-count=\"5\"] .home-story__step b, .home-story[data-count=\"6\"] .home-story__step b, .home-story[data-count=\"5\"] .home-story__step h3, .home-story[data-count=\"6\"] .home-story__step h3", tight).body).toMatch(/font-size:\s*clamp\(18px/);
+    const copy = find(".home-story__copy").body;
+    expect(copy).toMatch(/justify-content:\s*safe center/);
+    expect(copy).toMatch(/overflow-y:\s*auto/);
+  });
+
+  it("FE2-13：首頁步驟標題 h3 與後台預覽的 <b> 吃同一套字級，h3 清掉預設外距", () => {
+    const title = find(".home-story__step b, .home-story__step h3").body;
+    expect(title).toMatch(/margin:\s*0/);
+    expect(title).toMatch(/font-size:\s*clamp\(22px, 3vw, 34px\)/);
+    expect(find(".home-story__kicker").body).toMatch(/margin:\s*0/);
+    expect(find(".home-story__kicker").body).toMatch(/font-size:\s*var\(--yy-text-sm\)/);
   });
 
   it("減少動態：所有轉場關閉，目前步驟與換字不位移", () => {

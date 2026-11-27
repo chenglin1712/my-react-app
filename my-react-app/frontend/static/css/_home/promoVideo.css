@@ -116,6 +116,19 @@
   }
 }
 
+/* 主打圖卡（沒有影片時的備援，稽核 FE2-02）：整張卡是連結，外觀沿用影片外框，不加底線、不改字色 */
+.home-hero__link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--yy-radius-block);
+}
+
+.home-hero__link:focus-visible {
+  outline: var(--yy-ui-focus-ring);
+  outline-offset: var(--yy-ui-focus-offset);
+}
+
 .home-promo__btn:focus-visible,
 .home-promo__big-play:focus-visible,
 .home-promo__seek:focus-visible,

@@ -10,6 +10,8 @@ import HomeTicker from "../../components/_home/Ticker";
 import NoticeBar from "../../components/_home/NoticeBar";
 import HomeMasthead from "../../components/_home/Masthead";
 import HomePromoVideo, { HomePromoPlaceholder } from "../../components/_home/PromoVideo";
+import HomeHeroCard from "../../components/_home/HeroCard";
+import { pickHeroCard } from "../../components/_home/heroCardContent";
 import FeaturedTopics from "../../components/_home/FeaturedTopics";
 import { pickFeaturedTopics, DEMO_TOPICS } from "../../components/_home/featuredTopicsContent";
 import { pickPromoVideo } from "../../components/_home/promoVideoContent";
@@ -69,6 +71,8 @@ const HomePage = () => {
     const [configSettled, setConfigSettled] = useState(false);
     // 重新載入最新消息：換一個 key 讓公告的 effect 重跑
     const [reloadKey, setReloadKey] = useState(0);
+    // 主打圖卡的圖片載入失敗：記下是哪一張，換圖後就重新嘗試（稽核 FE2-02）
+    const [failedHeroUrl, setFailedHeroUrl] = useState(null);
     // 主選單放在報頭下方（雜誌版）：登記這個空位，Navbar 會把自己畫進來
     const registerNavSlot = useHomeNavSlot()?.setSlot;
 
@@ -121,7 +125,8 @@ const HomePage = () => {
         let cancelled = false;
         setNewsError(false);
         setNewsLoading(true);
-        fetch('/adminapi/public/announcements/')
+        // 稽核 FE2-09：首頁最多只顯示 HOME_NEWS_MAX 則，不用後端預設的 20 則（每則還附完整內文）
+        fetch(`/adminapi/public/announcements/?limit=${HOME_NEWS_MAX}`)
             .then((res) => {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 return res.json();
@@ -179,8 +184,35 @@ const HomePage = () => {
     const { marqueeItems, tagline, quote } = pickMastheadContent(homepageConfig);
     const promoVideo = pickPromoVideo(homepageConfig.promo_video);
     const story = resolveStory(homepageConfig.story);
-    // 第一屏左欄：宣傳影片（沒設定就放示意卡）加大標題與說明，永遠佔欄
-    const hasLead = true;
+    // 稽核 FE2-02：示意卡（示意影片、示意專題）只給開發環境看版面；正式站給訪客的首頁不放施工中內容。
+    // 在 render 時讀（不是模組層級），測試才能用 vi.stubEnv 切換 dev／prod。
+    const allowDemo = import.meta.env.DEV;
+    const heroCandidate = pickHeroCard(homepageConfig);
+    const hero = heroCandidate && heroCandidate.imageUrl !== failedHeroUrl ? heroCandidate : null;
+    // 第一屏左欄的主視覺，依序退回（HOMEPAGE_CONTRACT.md 4.3）：
+    // 1. 有啟用中的影片 → 宣傳影片
+    // 2. 設定還沒回來 → 先留一個同尺寸的空框（不放任何文字），設定帶影片回來時版面不會往下跳
+    // 3. 沒有影片但後台設了主打圖（hero_*） → 主打圖卡
+    // 4. 開發環境 → 示意卡（看版面用）；正式站 → 不輸出
+    let leadMedia = null;
+    if (promoVideo) {
+        // 有啟用中的影片才輸出；換影片或媒體路徑、可播放狀態有變，就整個重建播放狀態
+        leadMedia = <HomePromoVideo key={`${promoVideo.id}|${promoVideo.videoUrl}|${promoVideo.coverUrl}|${promoVideo.playable}`} video={promoVideo} />;
+    } else if (!configSettled && !allowDemo) {
+        leadMedia = (
+            <div className="home-promo home-promo--pending" aria-hidden="true">
+                <div className="home-promo__frame"><div className="home-promo__stage" /></div>
+            </div>
+        );
+    } else if (hero) {
+        leadMedia = <HomeHeroCard key={hero.imageUrl} hero={hero} onImageError={() => setFailedHeroUrl(hero.imageUrl)} />;
+    } else if (allowDemo) {
+        leadMedia = <HomePromoPlaceholder />;
+    }
+    // 第一屏左欄：主視覺加大標題與說明。兩者都沒有（正式站沒有影片、沒有主打圖、標語也關掉）時整欄不佔位，
+    // 最新消息與認證時程重新分配欄寬佔滿第一屏（契約 4.3「整區隱藏並讓最新消息與認證公告佔滿」）
+    const hasLead = Boolean(leadMedia) || Boolean(tagline);
+    const topicsToShow = featuredTopics.length > 0 ? featuredTopics : (allowDemo ? DEMO_TOPICS : []);
     // 第一屏各欄的相對寬度（左欄 5、消息 4、公告 3），沒有的區塊不佔欄
     const firstScreenColumns = [
         hasLead ? 5 : 0,
@@ -209,10 +241,7 @@ const HomePage = () => {
                 >
                     {hasLead && (
                         <RevealOnView className="home-first__lead">
-                            {/* 有啟用中的影片才輸出；換影片或媒體路徑、可播放狀態有變，就整個重建播放狀態 */}
-                            {promoVideo
-                                ? <HomePromoVideo key={`${promoVideo.id}|${promoVideo.videoUrl}|${promoVideo.coverUrl}|${promoVideo.playable}`} video={promoVideo} />
-                                : <HomePromoPlaceholder />}
+                            {leadMedia}
                             <HomeIntro title={tagline} lede={HOME_LEDE} />
                         </RevealOnView>
                     )}
@@ -241,10 +270,13 @@ const HomePage = () => {
             {/* 捲動敘事「一個詞的旅程」（首頁設計稿）：第一屏之後、本期專題之前；桌面釘住隨捲動換步，手機堆疊 */}
             {configSettled && story.enabled && <HomeStory skipTo="#home-topics" kicker={story.kicker} steps={story.steps} />}
 
-            {/* 本期專題：沒有已發布的專題就放三張示意卡（設計稿的版面），發布後自動換成真的 */}
-            {topicsSettled && (
-                <div id="home-topics"><RevealOnView><FeaturedTopics topics={featuredTopics.length > 0 ? featuredTopics : DEMO_TOPICS} /></RevealOnView></div>
-            )}
+            {/* 本期專題（稽核 FE2-02）：0 筆或載入失敗時正式站整區隱藏，只有開發環境放三張示意卡看版面。
+                外層 #home-topics 一律保留：捲動敘事的「略過這一段」連到這裡，專題隱藏時仍要有落點。 */}
+            <div id="home-topics">
+                {topicsSettled && topicsToShow.length > 0 && (
+                    <RevealOnView><FeaturedTopics topics={topicsToShow} /></RevealOnView>
+                )}
+            </div>
         </div>
     );
 };

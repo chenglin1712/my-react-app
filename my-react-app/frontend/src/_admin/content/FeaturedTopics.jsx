@@ -483,7 +483,7 @@ export default function FeaturedTopics() {
                 <AdminEmptyStage
                     icon={Newspaper}
                     title="目前沒有專題"
-                    description={canCreate ? `首頁的「本期專題」會在有已發布的專題時出現，最多同時顯示 ${MAX_PUBLISHED} 則；現在訪客看到的是示意卡。` : '編輯新增後會顯示在這裡。'}
+                    description={canCreate ? `目前首頁不會顯示「本期專題」區；新增並發布專題後才會出現（最多同時顯示 ${MAX_PUBLISHED} 則）。` : '編輯新增後會顯示在這裡。'}
                     steps={canCreate ? ['新增專題，填寫標題、摘要與分類，可附圖片與連結', '送出審核，等管理員核准', '核准並發布後就會出現在首頁'] : []}
                     action={canCreate ? { label: '新增專題', icon: <Plus size={17} aria-hidden="true" />, onClick: () => { say(''); select('new'); focusField('topic-title'); } } : undefined}
                 />

@@ -32,6 +32,7 @@ select_for_update() 鎖住該筆再讀狀態、檢查、寫入，讀狀態與寫
 不會出現「資料已經變了但稽核紀錄沒寫到」的情況。
 """
 import logging
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
 from django.db.models import Case, Q, When
@@ -63,10 +64,14 @@ from .revisions import (
 )
 from .serializers import (
     AnnouncementSerializer, ApproveSerializer, AuditLogSerializer,
-    PublicAnnouncementSerializer, RejectSerializer,
+    PublicAnnouncementDetailSerializer, PublicAnnouncementSerializer, RejectSerializer,
 )
 
 logger = logging.getLogger(__name__)
+
+# 稽核 BE2b-09：全站 TIME_ZONE 是 UTC，但 pin_until 是後台人員以台灣日期填的「置頂到哪一天」。
+# 用 UTC 日期比較，台灣 00:00–07:59 時「今天」還是前一天，到期的置頂會多掛 8 小時。
+_TAIPEI = ZoneInfo("Asia/Taipei")
 
 
 def _announcement_source_priority():
@@ -214,7 +219,8 @@ def public_announcement_list(request):
         return limited_resp
 
     now = timezone.now()
-    today = timezone.localdate()
+    # 稽核 BE2b-09：pin_until 是台灣日期，「今天」也要用台灣日期比，不能用 UTC 的 localdate()
+    today = timezone.localdate(now, _TAIPEI)
     # 「有效置頂」——只有 is_pinned=True 且 pin_until 還沒過期才算置頂；
     # 原本只看 is_pinned 欄位，不會檢查是否已過期，導致 pin_until 這個
     # 「避免永久置頂被遺忘」的設計形同虛設（獨立審查找到的問題）。
@@ -222,11 +228,9 @@ def public_announcement_list(request):
         When(is_pinned=True, pin_until__gte=today, then=0),
         default=1,
     )
-    qs = Announcement.live.filter(status=Announcement.STATUS_PUBLISHED).filter(
-        Q(publish_at__isnull=True) | Q(publish_at__lte=now)
-    ).filter(
-        Q(unpublish_at__isnull=True) | Q(unpublish_at__gt=now)
-    ).order_by(
+    # 稽核 FE2-15：排序「自建優先 → 有效置頂 → 建立時間新到舊」是刻意的（見 _announcement_source_priority
+    # 與 tests.py 的排序測試），所以維持排序、改的是 /announcements 頁的說明文字。
+    qs = _publicly_visible_announcements(now).order_by(
         # 後台自建內容永遠排在爬蟲匯入內容前面（規劃文件 §3.2.1 的既有
         # 要求），不因為置頂與否而改變——這個排序鍵要放在置頂之前：原本
         # -is_pinned 是第一排序鍵，一筆被人工設成置頂的爬蟲公告會排到
@@ -255,7 +259,38 @@ def public_announcement_list(request):
     # count 是符合條件的總筆數（不受 limit／offset 影響），前端用它算「還有幾則」與要不要顯示載入更多
     total = qs.count()
     items = list(qs[offset:offset + limit])
-    return JsonResponse({"count": total, "results": PublicAnnouncementSerializer(items, many=True).data})
+    # 稽核 FE2-05：has_more 由伺服器依「這次讀到的位置」判斷，前端不必用畫面筆數（去重後會變少）去猜
+    has_more = bool(items) and offset + len(items) < total
+    return JsonResponse({
+        "count": total,
+        "has_more": has_more,
+        "results": PublicAnnouncementSerializer(items, many=True).data,
+    })
+
+
+def _publicly_visible_announcements(now):
+    """公開可見的公告：已發布、未軟刪除、在 publish_at／unpublish_at 時間窗內。
+    列表與單則端點共用同一份條件（稽核 FE2-01），單則端點才不會讀到列表看不到的公告。"""
+    return Announcement.live.filter(status=Announcement.STATUS_PUBLISHED).filter(
+        Q(publish_at__isnull=True) | Q(publish_at__lte=now)
+    ).filter(
+        Q(unpublish_at__isnull=True) | Q(unpublish_at__gt=now)
+    )
+
+
+def public_announcement_detail(request, pk):
+    """單則公開公告（含內文）。稽核 FE2-01：內文原本在前台任何地方都看不到；列表為了首頁體積不帶內文
+    （FE2-09），/announcements 展開某一則時才打這裡。看不到的（草稿、排程未到、已下架、軟刪除）一律 404。"""
+    if request.method != "GET":
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+    # 與列表共用同一個限流群組：同一個 IP 讀公告的總額度一份，也不必在 seed_rate_limit_rules 多登錄一條規則
+    limited_resp = _ip_rate_limited_response(request, group="public_announcement_list", rate="120/m")
+    if limited_resp:
+        return limited_resp
+    announcement = _publicly_visible_announcements(timezone.now()).filter(pk=pk).first()
+    if announcement is None:
+        return JsonResponse({"detail": "找不到這則公告"}, status=404)
+    return JsonResponse(PublicAnnouncementDetailSerializer(announcement).data)
 
 
 @csrf_exempt
