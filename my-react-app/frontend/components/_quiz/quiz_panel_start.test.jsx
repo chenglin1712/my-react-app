@@ -17,7 +17,7 @@ describe('Panel_Start（FR-4a：等級資料改用共用 QUIZ_LEVELS）', () => 
     expect(screen.getByText('中高級')).toBeInTheDocument();
     expect(screen.getByText('高級')).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole('button', { name: '選擇' })[2]);
+    fireEvent.click(screen.getByRole('button', { name: '選擇中高級（配合題）' }));
     expect(mockNavigate).toHaveBeenCalledWith('/quiz/3');
   });
 
@@ -25,8 +25,16 @@ describe('Panel_Start（FR-4a：等級資料改用共用 QUIZ_LEVELS）', () => 
     mockNavigate.mockReset();
     render(<Panel_Start tribe="amis" />);
 
-    fireEvent.click(screen.getAllByRole('button', { name: '選擇' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '選擇初級（是非題）' }));
     expect(mockNavigate).toHaveBeenCalledWith('/quiz/amis/1');
+  });
+
+  test('四顆等級按鈕的名稱各自含等級與題型，且都包含可見文字「選擇」（稽核 FE4-19）', () => {
+    render(<Panel_Start tribe="tayal" />);
+    const names = screen.getAllByRole('button', { name: /^選擇/ }).map((b) => b.getAttribute('aria-label'));
+    expect(names).toEqual(['選擇初級（是非題）', '選擇中級（選擇題）', '選擇中高級（配合題）', '選擇高級（閱讀填空）']);
+    expect(new Set(names).size).toBe(4);
+    screen.getAllByRole('button', { name: /^選擇/ }).forEach((b) => expect(b).toHaveTextContent('選擇'));
   });
 
   test('推薦等級（中級）是膠囊小標籤加文字「推薦」，不是貼紙圖片；只有一張卡有', () => {

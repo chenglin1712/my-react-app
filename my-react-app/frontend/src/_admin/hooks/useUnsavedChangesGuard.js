@@ -25,6 +25,9 @@ import { confirmAction } from '@components/ui/ConfirmDialog';
  * 所以同一個畫面上只能有一個元件使用這個 hook。
  *
  * @param {boolean} dirty 表單是否有尚未儲存的變更
+ * @param {{ confirm?: () => Promise<boolean> }} [options]
+ *   confirm：站內換頁被攔下時要問使用者的確認函式（回傳 Promise<boolean>）。預設是後台共用的 confirmDiscardChanges，
+ *   後台既有呼叫都不傳，行為不變；前台給學生用的畫面（例如測驗，稽核 FE4-01 驗證後修正）可傳入自己語氣的確認框。
  * @returns {{ allowNextNavigation: () => void }}
  *   allowNextNavigation：儲存成功、捨棄、核准等動作之後「緊接著」要呼叫 navigate 時先呼叫它。
  *   這時表單內容其實已經存好或已經確認放棄，但 dirty 要等下一次 render 才會變回 false，
@@ -63,7 +66,11 @@ export function releaseUnsavedChangesGuards() {
     return () => released.forEach((entry) => { entry.released = false; });
 }
 
-export function useUnsavedChangesGuard(dirty) {
+export function useUnsavedChangesGuard(dirty, options = {}) {
+    // 用 ref 存最新的 confirm：呼叫端每次 render 傳新函式也不會讓下面的 effect 重跑
+    const confirm = options.confirm ?? confirmDiscardChanges;
+    const confirmRef = useRef(confirm);
+    useEffect(() => { confirmRef.current = confirm; }, [confirm]);
     const entryRef = useRef({ dirty: false, released: false });
     useEffect(() => {
         const entry = entryRef.current;
@@ -121,7 +128,7 @@ export function useUnsavedChangesGuard(dirty) {
     useEffect(() => {
         if (blocker.state !== 'blocked' || promptingRef.current) return;
         promptingRef.current = true;
-        confirmDiscardChanges().then((confirmed) => {
+        confirmRef.current().then((confirmed) => {
             promptingRef.current = false;
             const latest = blockerRef.current;
             // 元件已經卸載時 router 已經把這個 blocker 刪掉，不能再對它 proceed／reset

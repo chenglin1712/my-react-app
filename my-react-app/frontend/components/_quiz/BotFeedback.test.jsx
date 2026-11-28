@@ -25,6 +25,23 @@ describe('BotFeedback', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('謝謝你的回饋');
   });
 
+  // 稽核 FE4-07：讚也會把提問原文送給管理者，所以隱私說明不能只在倒讚表單裡
+  test('the privacy note is shown before either thumb is pressed, and both buttons point at it', () => {
+    view();
+    const note = screen.getByText(/提問原文.*給管理者檢視/);
+    expect(note).toHaveTextContent('不會附上你的身分');
+    expect(note).toHaveTextContent('不想送出就不要按');
+    expect(screen.getByRole('button', { name: '有幫助' })).toHaveAttribute('aria-describedby', note.id);
+    expect(screen.getByRole('button', { name: '沒幫助' })).toHaveAttribute('aria-describedby', note.id);
+  });
+
+  test('opening the thumbs-down form does not duplicate the privacy note', async () => {
+    const user = userEvent.setup();
+    view();
+    await user.click(screen.getByRole('button', { name: '沒幫助' }));
+    expect(screen.getAllByText(/給管理者檢視/)).toHaveLength(1);
+  });
+
   test('thumbs down needs a reason before it can be sent, and tells the user who will see it', async () => {
     const user = userEvent.setup();
     view();

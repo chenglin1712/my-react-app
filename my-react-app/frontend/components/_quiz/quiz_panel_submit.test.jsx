@@ -4,9 +4,12 @@ import Panel_Submit from './quiz_panel_submit';
 
 const mockNavigate = vi.fn();
 let mockLocationState;
+// 稽核 FE4-14：成績單頁要拿網址上的等級比對 sessionStorage 暫存
+let mockLevel = '1';
 vi.mock('react-router-dom', () => ({
   useNavigate: () => mockNavigate,
   useLocation: () => ({ state: mockLocationState }),
+  useParams: () => ({ level: mockLevel }),
 }));
 
 vi.mock('../../src/userServives/uploadDb', () => ({
@@ -47,7 +50,7 @@ describe('Panel_Submit 的四種題型 ResultRenderer（FR-4a：從巢狀 ternar
     expect(container.querySelector('.quiz-user-answer')).toHaveTextContent('O');
   });
 
-  test('中級（choice）：顯示圖片選項，找不到對應圖片時 fallback 成空字串 src', async () => {
+  test('中級（choice）：顯示圖片選項，找不到對應圖片時改顯示選項文字，不畫空 src 的破圖', async () => {
     renderWithFallback({
       title: '中級',
       questions: [{ question_ab: 'q', question_ch: '問題', images: { A: 'a.png' } }],
@@ -57,7 +60,24 @@ describe('Panel_Submit 的四種題型 ResultRenderer（FR-4a：從巢狀 ternar
 
     expect(await screen.findByText('問題')).toBeInTheDocument();
     const images = screen.getAllByRole('img');
+    expect(images).toHaveLength(1);
     expect(images[0]).toHaveAttribute('src', 'a.png');
+    expect(screen.getByText('選項 B')).toBeInTheDocument();
+  });
+
+  test('中級（choice）未作答時「你的答案」顯示「未作答」文字，不渲染 img（稽核 FE4-15）', async () => {
+    const { container } = renderWithFallback({
+      title: '中級',
+      questions: [{ question_ab: 'q', question_ch: '問題', images: { A: 'a.png', B: 'b.png' } }],
+      answers: [null],
+      correctAnswers: [2],
+    });
+
+    expect(await screen.findByText('問題')).toBeInTheDocument();
+    expect(container.querySelector('.quiz-user-answer2')).toBeNull();
+    expect(container.querySelector('.quiz-user-answer-text')).toHaveTextContent('未作答');
+    container.querySelectorAll('img').forEach((img) => expect(img.getAttribute('src')).toBeTruthy());
+    expect(screen.getByAltText('正確答案：選項 B')).toHaveAttribute('src', 'b.png');
   });
 
   test('中高級（matching）：依 answers 顯示「全對」／「有錯」／「未作答」', async () => {
@@ -115,7 +135,9 @@ describe('Panel_Submit 的儲存失敗提示', () => {
 
   test('導頁狀態遺失、只剩 sessionStorage 的暫存時，提示仍然會出現', async () => {
     mockLocationState = undefined;
-    sessionStorage.setItem('quizFallback', JSON.stringify({ ...fallback, saveFailed: true }));
+    mockLevel = '1';
+    // 稽核 FE4-14：暫存要帶族語、等級與時間，跟網址一致才會被採用
+    sessionStorage.setItem('quizFallback', JSON.stringify({ ...fallback, tribe: 'tayal', level: '1', savedAt: Date.now(), saveFailed: true }));
     try {
       render(<Panel_Submit tribe="tayal" />);
       expect(await screen.findByRole('alert')).toHaveTextContent('作答結果儲存失敗');
@@ -211,6 +233,64 @@ describe('Panel_Submit 成績摘要（E-6，P2-58）', () => {
     });
     await screen.findByText('問題');
     expect(screen.queryByRole('button', { name: '中' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Panel_Submit 只採用同一族語、等級且未過期的暫存（稽核 FE4-14）', () => {
+  const stored = (overrides = {}) => ({
+    title: '高級',
+    tribe: 'tayal',
+    level: '4',
+    savedAt: Date.now(),
+    questions: [{ passage_ab: 'a＿b', passage_ch: '上一份的短文', options: ['甲', '乙'] }],
+    answers: [1],
+    correctAnswers: [1],
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    mockLocationState = undefined;
+    mockLevel = '4';
+    sessionStorage.clear();
+  });
+
+  test('族語、等級一致且在時效內：顯示暫存的結果', async () => {
+    sessionStorage.setItem('quizFallback', JSON.stringify(stored()));
+    render(<Panel_Submit tribe="tayal" />);
+    expect(await screen.findByText('上一份的短文')).toBeInTheDocument();
+  });
+
+  test.each([
+    ['等級不同', { level: '2' }],
+    ['族語不同', { tribe: 'amis' }],
+    ['已過期（超過一小時）', { savedAt: Date.now() - 2 * 60 * 60 * 1000 }],
+    ['舊格式沒有 level／savedAt', { level: undefined, savedAt: undefined }],
+  ])('%s：不採用暫存，改顯示找不到結果的提示', async (_name, overrides) => {
+    sessionStorage.setItem('quizFallback', JSON.stringify(stored(overrides)));
+    render(<Panel_Submit tribe="tayal" />);
+    expect(await screen.findByText(/找不到這次測驗的作答結果/)).toBeInTheDocument();
+    expect(screen.queryByText('上一份的短文')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '返回開始測驗' })).toBeInTheDocument();
+  });
+
+  test('導頁狀態本身帶來的結果照常顯示，不受暫存比對影響', async () => {
+    sessionStorage.setItem('quizFallback', JSON.stringify(stored({ level: '2' })));
+    mockLocationState = { fallback: stored({ questions: [{ passage_ab: 'x', passage_ch: '這次的短文', options: ['甲'] }] }) };
+    render(<Panel_Submit tribe="tayal" />);
+    expect(await screen.findByText('這次的短文')).toBeInTheDocument();
+  });
+});
+
+describe('成績單 CSS 的手機斷點（稽核 FE4-12）', () => {
+  test('720px 以下題目列可換行、選項圖不超出容器、用時等資訊列可換行', async () => {
+    const { readFileSync } = await import('node:fs');
+    // vitest 從專案根目錄執行
+    const css = readFileSync('frontend/static/css/_quiz/quiz_panel_submit.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const mobile = css.match(/@media \(max-width: 720px\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
+    expect(mobile).toMatch(/\.submit-question-result\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(mobile).toMatch(/\.user-info-row\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(mobile).toMatch(/\.paper-header\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(css).toMatch(/\.quiz-user-answer2,\s*\.quiz-correct-answer2\s*\{[^}]*max-width:\s*100%/);
   });
 });
 

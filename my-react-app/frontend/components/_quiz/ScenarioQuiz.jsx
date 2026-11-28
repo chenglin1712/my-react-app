@@ -271,7 +271,9 @@ export default function ScenarioQuiz({ tribe = 'tayal' }) {
                                     wrongSelected ? 'incorrect' : '',
                                     springFeedback && (correctOption || wrongSelected) ? 'is-springy' : '',
                                 ].filter(Boolean).join(' ')}
-                                disabled={selectedAnswer !== null}
+                                // FE4-06：作答後不用 disabled，否則鍵盤焦點所在的按鈕被停用會讓焦點遺失；
+                                // 改 aria-disabled 維持可聚焦，重複作答由 selectAnswer 開頭擋掉。
+                                aria-disabled={selectedAnswer !== null || undefined}
                                 onClick={(event) => selectAnswer(answer, event.detail > 0)}
                             >
                                 <span className="scenario-quiz-option-label">

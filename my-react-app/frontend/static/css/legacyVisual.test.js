@@ -72,14 +72,13 @@ describe("色碼", () => {
   });
 
   it("其餘前台 CSS 的寫死色碼只剩刻意的分類色盤，數量不得增加", () => {
-    // 新聞標籤的五種分類色、批改螢光筆的類別色、終端機漸層與停用鈕、詞素分類的紫色。
+    // 新聞標籤的五種分類色、批改螢光筆的類別色、終端機漸層與停用鈕。
     // 要新增顏色請先加進 theme-v2.css 的 token，不要直接寫色碼。
     const ALLOWED = {
       "static/css/_home/news.css": 6,
       "static/css/default/theme-v2.css": 6,
       "static/css/_quiz/review_AI.css": 6,
       "static/css/_search/index.css": 2,
-      "static/css/_morphology/index.css": 1,
     };
     const actual = {};
     css.forEach(({ file, text }) => {

@@ -1,6 +1,6 @@
 // data router（createMemoryRouter + RouterProvider，與正式入口 createBrowserRouter 同一套機制）底下的
 // 站內換頁攔截。沒有 data router 時只掛 beforeunload 的行為見 useUnsavedChangesGuard.test.js。
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
@@ -11,8 +11,8 @@ import { useUnsavedChangesGuard } from './useUnsavedChangesGuard';
 
 const DIALOG_NAME = '尚未儲存的變更';
 
-function Editor({ dirty }) {
-    const { allowNextNavigation } = useUnsavedChangesGuard(dirty);
+function Editor({ dirty, confirm }) {
+    const { allowNextNavigation } = useUnsavedChangesGuard(dirty, confirm ? { confirm } : undefined);
     const navigate = useNavigate();
     return (
         <div>
@@ -162,6 +162,40 @@ describe('useUnsavedChangesGuard：data router 底下攔截站內換頁', () => 
         const event = new Event('beforeunload', { cancelable: true });
         window.dispatchEvent(event);
         expect(event.defaultPrevented).toBe(true);
+    });
+});
+
+describe('useUnsavedChangesGuard：自訂確認函式（稽核 FE4-01 驗證後修正）', () => {
+    const renderWith = (confirm) => {
+        const router = createMemoryRouter([
+            { path: '/edit', element: <Editor dirty confirm={confirm} /> },
+            { path: '/other', element: <p>其他頁內容</p> },
+        ], { initialEntries: ['/edit'] });
+        render(<RouterProvider router={router} />);
+        return router;
+    };
+
+    test('傳入 confirm 時改用它詢問，不出現後台預設的「尚未儲存的變更」視窗；回 true 放行', async () => {
+        const user = userEvent.setup();
+        const confirm = vi.fn().mockResolvedValue(true);
+        const router = renderWith(confirm);
+
+        await user.click(screen.getByRole('link', { name: '其他頁' }));
+        expect(await screen.findByText('其他頁內容')).toBeInTheDocument();
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(router.state.location.pathname).toBe('/other');
+        expect(screen.queryByRole('dialog', { name: DIALOG_NAME })).not.toBeInTheDocument();
+    });
+
+    test('自訂 confirm 回 false 時留在原頁', async () => {
+        const user = userEvent.setup();
+        const confirm = vi.fn().mockResolvedValue(false);
+        const router = renderWith(confirm);
+
+        await user.click(screen.getByRole('link', { name: '其他頁' }));
+        await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(router.state.location.pathname).toBe('/edit'));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 });
 

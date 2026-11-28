@@ -159,7 +159,7 @@ const Review = () => {
             </div>
 
             <div className="review-container">
-                <div style={{ width: "50%" }}>
+                <div className="review-main-col">
                     <ReviewTabs
                         activeIndex={navIndex}
                         onChange={setNavIndex}

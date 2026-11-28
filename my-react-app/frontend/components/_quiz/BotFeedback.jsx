@@ -13,10 +13,13 @@ const REASONS = [
 const COMMENT_MAX = 300;
 
 // 助手回覆下方的讚／倒讚（路線圖 #30）。讚直接送出；倒讚先選原因（必填）、可補一句話，再送出。
+// 稽核 FE4-07：讚與倒讚都會把提問與回覆原文存進後端（AiFeedback），所以隱私說明兩條路徑共用同一句，
+// 一律顯示在按鈕列下方，讚的按鈕也用 aria-describedby 指向它，不再只藏在倒讚表單裡。
 // 送出的是「這一則問答」，後端用簽章確認回覆真的是助手說的；不含身分，管理者才看得到內容。
 const BotFeedback = ({ question, reply, sig, meta, tribe, leading = null }) => {
     const groupId = useId();
     const commentId = useId();
+    const privacyId = `${groupId}-privacy`;
     const [status, setStatus] = useState("idle"); // idle | choosing | sending | done | error
     const [rating, setRating] = useState(null);
     const [reason, setReason] = useState("");
@@ -69,6 +72,7 @@ const BotFeedback = ({ question, reply, sig, meta, tribe, leading = null }) => {
                     type="button"
                     className="bot-feedback-btn"
                     aria-label="有幫助"
+                    aria-describedby={privacyId}
                     aria-pressed={rating === "up"}
                     aria-disabled={busy || undefined}
                     onClick={() => { if (!busy) { setErrorShown(false); submit("up"); } }}
@@ -79,6 +83,7 @@ const BotFeedback = ({ question, reply, sig, meta, tribe, leading = null }) => {
                     type="button"
                     className="bot-feedback-btn"
                     aria-label="沒幫助"
+                    aria-describedby={privacyId}
                     aria-pressed={rating === "down"}
                     aria-expanded={choosing}
                     aria-disabled={busy || undefined}
@@ -88,13 +93,16 @@ const BotFeedback = ({ question, reply, sig, meta, tribe, leading = null }) => {
                 </button>
                 {errorShown && !choosing && <span className="bot-feedback-error" role="alert">沒送出，請稍後再試。</span>}
             </div>
+            <p id={privacyId} className="bot-feedback-privacy">
+                按讚或倒讚後，你的提問原文與這則回答會給管理者檢視，用來改善助手，不會附上你的身分；不想送出就不要按。
+            </p>
 
             {choosing && (
                 <form
                     className="bot-feedback-form"
                     onSubmit={(event) => { event.preventDefault(); if (reason && !busy) { setErrorShown(false); submit("down", reason, comment); } }}
                 >
-                    <fieldset className="bot-feedback-reasons" aria-describedby={`${groupId}-privacy`}>
+                    <fieldset className="bot-feedback-reasons" aria-describedby={privacyId}>
                         <legend>哪裡不好？</legend>
                         {REASONS.map((item) => (
                             <label key={item.value} className="bot-feedback-chip" data-checked={reason === item.value || undefined}>
@@ -118,9 +126,6 @@ const BotFeedback = ({ question, reply, sig, meta, tribe, leading = null }) => {
                         rows={2}
                         onChange={(event) => setComment(event.target.value)}
                     />
-                    <p id={`${groupId}-privacy`} className="bot-feedback-privacy">
-                        送出後，這則問答會給管理者檢視，不會附上你的身分。
-                    </p>
                     {errorShown && <p className="bot-feedback-error" role="alert">沒送出，請稍後再試。</p>}
                     <div className="bot-feedback-actions">
                         <button type="submit" className="bot-feedback-submit" aria-disabled={!reason || busy || undefined}>

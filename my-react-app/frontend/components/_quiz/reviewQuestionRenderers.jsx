@@ -9,10 +9,11 @@ import { Check, Play } from "lucide-react";
 
 const LABELS = ["A", "B", "C", "D"];
 
-function formatOX(num) {
+function formatOX(num, emptyText = "未作答") {
   if (num === 1) return "O（符合）";
   if (num === 2) return "X（不符合）";
-  return "未作答";
+  // FE4-21：舊資料缺正確答案時不可誤顯示成「不符合」，由呼叫端決定缺值文字
+  return emptyText;
 }
 
 // 一次只播一段（F18）：連點播放鈕，以前每按一次就新建一個 Audio 疊著播；離開題目後也不會停。
@@ -66,14 +67,15 @@ export function TrueFalseDetail({ item, userAnswerNum, correctAnswerNum }) {
       </div>
       <div className="answer-row">
         <p>你的答案：<strong>{formatOX(userAnswerNum)}</strong></p>
-        <p>正確答案：<strong>{correctAnswerNum === 1 ? "O（符合）" : "X（不符合）"}</strong></p>
+        <p>正確答案：<strong>{formatOX(correctAnswerNum, "無資料")}</strong></p>
       </div>
     </>
   );
 }
 
 export function ChoiceDetail({ item, userAnswerNum, correctAnswerNum }) {
-  const availableLabels = LABELS.filter((label) => item.images?.[label]);
+  // FE4-21：編號依原索引（A=1…），缺某張圖時不可讓後面的選項位移
+  const availableLabels = LABELS.map((label, index) => ({ label, num: index + 1 })).filter(({ label }) => item.images?.[label]);
   return (
     <>
       <div className="question-content">
@@ -87,9 +89,9 @@ export function ChoiceDetail({ item, userAnswerNum, correctAnswerNum }) {
         <div className="answer-block">
           <span>選項</span>
           <div className="answer-options">
-            {availableLabels.map((label, i) => {
-              const isUserChoice = userAnswerNum === i + 1;
-              const isCorrectChoice = correctAnswerNum === i + 1;
+            {availableLabels.map(({ label, num }) => {
+              const isUserChoice = userAnswerNum === num;
+              const isCorrectChoice = correctAnswerNum === num;
               return (
                 <div key={label}>
                   <div className={`option-img-wrapper ${isUserChoice ? "user-choice" : ""}`}>

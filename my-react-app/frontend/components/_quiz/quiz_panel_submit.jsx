@@ -1,6 +1,6 @@
 import "../../static/css/_quiz/quiz_panel_submit.css"
-import { useEffect, useState } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useLocation, useParams } from "react-router-dom";
 import { CheckCircle, XCircle, Star } from "lucide-react"
 import { getQuizSubmitById, countScore } from "../../src/userServives/uploadDb"
 import { useAuth } from "../../src/userServives/authContext"
@@ -32,8 +32,18 @@ function ChoiceResult({ item, userLabel, correctLabel, isCorrect }) {
                     <p style={{ margin: "0" }}>{item.question_ch}</p>
                 </div>
             </div>
-            <img decoding="async" className={`quiz-user-answer2 ${isCorrect ? "correct" : "wrong"}`} src={item.images?.[userLabel] ?? ""} alt={userLabel ? `你選的答案：選項 ${userLabel}` : "未作答"} loading="lazy" />
-            <img decoding="async" className="quiz-correct-answer2" src={item.images?.[correctLabel] ?? ""} alt={correctLabel ? `正確答案：選項 ${correctLabel}` : "正確答案"} loading="lazy" />
+            {/* 稽核 FE4-15：未作答時原本會畫出 src 為空字串的破圖框；改成文字標籤，比照配合題與填空題 */}
+            {userLabel && item.images?.[userLabel] ? (
+                <img decoding="async" className={`quiz-user-answer2 ${isCorrect ? "correct" : "wrong"}`} src={item.images[userLabel]} alt={`你選的答案：選項 ${userLabel}`} loading="lazy" />
+            ) : (
+                <span className={`quiz-user-answer-text ${isCorrect ? "correct" : "wrong"}`}>{userLabel ? `選項 ${userLabel}` : "未作答"}</span>
+            )}
+            {/* 同一個問題的另一半：正確答案的圖片缺漏時也不要畫空 src 的破圖 */}
+            {correctLabel && item.images?.[correctLabel] ? (
+                <img decoding="async" className="quiz-correct-answer2" src={item.images[correctLabel]} alt={`正確答案：選項 ${correctLabel}`} loading="lazy" />
+            ) : (
+                <span className="quiz-correct-answer-text">{correctLabel ? `選項 ${correctLabel}` : "-"}</span>
+            )}
         </>
     );
 }
@@ -80,8 +90,26 @@ const RESULT_RENDERERS = {
     cloze: ClozeResult,
 };
 
+// 稽核 FE4-14：sessionStorage 的 quizFallback 只是「導頁狀態遺失時」（例如重新整理在某些瀏覽器拿不到 state）的備援。
+// 原本不論族語、等級、時間一律採用，直接開書籤或歷史紀錄的 /quiz/4/submit 會顯示上一份（可能是別的等級）測驗的題目與分數，
+// 標題卻是目前網址的族語。現在只有族語、等級都跟網址一致，而且在時效內才採用；舊格式（沒有 level／savedAt）一律不用。
+const FALLBACK_MAX_AGE_MS = 60 * 60 * 1000;
+
+function readStoredFallback(tribe, level) {
+    let raw;
+    try { raw = sessionStorage.getItem('quizFallback'); } catch { return null; }
+    if (!raw) return null;
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { return null; }
+    if (!parsed || parsed.tribe !== tribe || String(parsed.level) !== String(level)) return null;
+    const age = Date.now() - Number(parsed.savedAt);
+    if (!Number.isFinite(age) || age < 0 || age > FALLBACK_MAX_AGE_MS) return null;
+    return parsed;
+}
+
 const Panel_Submit = ({ tribe = "tayal" }) => {
     const navigate = useNavigate();
+    const { level } = useParams();
     const basePath = tribe === "tayal" ? "/quiz" : `/quiz/${tribe}`;
     const { userData } = useAuth();
     const [isLoad, setIsLoad] = useState(true);
@@ -93,11 +121,9 @@ const Panel_Submit = ({ tribe = "tayal" }) => {
 
     const location = useLocation();
     const quizId = location.state?.situationID;
-    const fallback = location.state?.fallback ?? (() => {
-        const raw = sessionStorage.getItem('quizFallback');
-        if (!raw) return null;
-        try { return JSON.parse(raw); } catch { return null; }
-    })();
+    // 只在網址或導頁狀態改變時重讀，避免畫面停留到超過時效後某次重繪讓成績突然消失
+    const stateFallback = location.state?.fallback;
+    const fallback = useMemo(() => stateFallback ?? readStoredFallback(tribe, level), [stateFallback, tribe, level]);
     // 作答結果沒能存進資料庫（見 quiz_panel.jsx 的 handleSubmit）：畫面上的內容來自暫存，要明說
     const saveFailed = fallback?.saveFailed === true;
 
@@ -236,7 +262,15 @@ const Panel_Submit = ({ tribe = "tayal" }) => {
                     {isLoad ? (
                         <p>載入中...</p>
                     ) : !displayData || !displayData.quiz || !displayData.quiz.data?.length ? (
-                        <p className="no-results">沒有題目資料</p>
+                        // 稽核 FE4-14：沒有導頁狀態、暫存又不是這個族語與等級（或已過期）時，明說原因並指出下一步，
+                        // 不再拿上一份測驗的結果頂替
+                        quizId ? (
+                            <p className="no-results">沒有題目資料</p>
+                        ) : (
+                            <p className="no-results" role="status">
+                                找不到這次測驗的作答結果（可能已經過期，或是別的等級、族語的測驗）。請按下方「返回開始測驗」重新作答，或到「答題情形」查看已儲存的紀錄。
+                            </p>
+                        )
                     ) : (
                         displayData.quiz.data.map((item, idx) => {
                             const userAnswerNum = displayData.answers[idx];

@@ -239,6 +239,7 @@
 .quiz-user-answer2,
 .quiz-correct-answer2 {
     width: 100px;
+    max-width: 100%; /* 稽核 FE4-12：窄欄裡不撐出容器 */
     height: 100px;
     object-fit: cover;
     border-radius: var(--yy-radius-control);
@@ -364,4 +365,61 @@
 }
 .submit-question-result {
     scroll-margin-top: 16px;
+}
+
+/* 稽核 FE4-12：原本沒有任何手機斷點。選擇題一列是「題號＋最寬 280px 題目＋兩張 100px 圖」橫排，
+   成績頁頭是姓名／類型／日期／用時加 112px 分數環橫排，375px 寬會擠爆或出現水平捲動。
+   手機改成：題號與題目各佔一整行，你的答案／正確答案排在下一行；資訊列與按鈕列允許換行。 */
+@media (max-width: 720px) {
+    .paper-header {
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+
+    .paper-info {
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+
+    .paper-score {
+        flex: 1 1 100%;
+    }
+
+    .user-info-row {
+        flex-wrap: wrap;
+        gap: 4px 16px;
+    }
+
+    .submit-question-result {
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        gap: 8px 16px;
+        padding: 10px 0;
+    }
+
+    .submit-question-header,
+    .submit-question-q,
+    .submit-question-q2 {
+        flex: 1 1 100%;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .quiz-user-answer-text,
+    .quiz-correct-answer-text {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .submit-actions {
+        flex-wrap: wrap;
+    }
+}
+
+@media (max-width: 480px) {
+    .quiz-user-answer2,
+    .quiz-correct-answer2 {
+        width: 72px;
+        height: 72px;
+    }
 }

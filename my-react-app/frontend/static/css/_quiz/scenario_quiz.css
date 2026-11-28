@@ -137,14 +137,14 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .scenario-quiz-option:hover:not(:disabled) {
+  .scenario-quiz-option:hover:not([aria-disabled="true"]) {
       border-color: var(--yy-calm-olive);
       background: var(--yy-calm-warning-bg);
       transform: translateY(-1px);
   }
 }
 
-.scenario-quiz-option:active:not(:disabled) {
+.scenario-quiz-option:active:not([aria-disabled="true"]) {
   transform: scale(0.97);
 }
 
@@ -153,7 +153,7 @@
     outline-offset: 2px;
 }
 
-.scenario-quiz-option:disabled {
+.scenario-quiz-option[aria-disabled="true"] {
     cursor: default;
     opacity: 1;
 }

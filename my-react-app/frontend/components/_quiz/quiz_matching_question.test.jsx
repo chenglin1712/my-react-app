@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import MatchingQuestion from './quiz_matching_question';
+import { ANNOUNCE_EVENT } from '../../utils/announce';
 
 const QUESTION = {
   pairs: [
@@ -52,7 +53,24 @@ describe('MatchingQuestion', () => {
 
     expect(onAnswer).toHaveBeenCalledTimes(1);
     expect(onAnswer).toHaveBeenCalledWith(2);
-    expect(screen.getByRole('button', { name: '你好' })).toBeDisabled();
+    // 已配對的按鈕名稱後面多了報讀器用的「已與…配對」（FE4-03），所以用開頭比對
+    expect(screen.getByRole('button', { name: /^你好/ })).toBeDisabled();
+  });
+
+  test('FE4-03：選取中 aria-pressed，已配對的按鈕帶「已與某詞配對」文字並公告', () => {
+    const handler = vi.fn();
+    window.addEventListener(ANNOUNCE_EVENT, handler);
+    render(<MatchingQuestion question={QUESTION} answered={false} resultValue={null} onAnswer={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '謝謝' }));
+    expect(screen.getByRole('button', { name: '謝謝', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '你好', pressed: false })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'mhway' }));
+    expect(screen.getByRole('button', { name: '謝謝（已與「mhway」配對）', pressed: false })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'mhway（已與「謝謝」配對）' })).toBeInTheDocument();
+    expect(handler.mock.calls.map((c) => c[0].detail.message)).toContain('「謝謝」與「mhway」配對成功');
+    window.removeEventListener(ANNOUNCE_EVENT, handler);
   });
 
   test('作答前就把規則寫在題目上', () => {

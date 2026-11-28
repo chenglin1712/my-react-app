@@ -22,6 +22,19 @@ describe('QuizTribeSelect（回歸測試：原本副標題顯示的是英文 slu
     expect(screen.queryByText('Amis')).not.toBeInTheDocument();
   });
 
+  test('羅馬拼音不用族語識別色當文字色（稽核 D1-04：Payuan 原本對比只有 2.3:1）', async () => {
+    const { container } = render(<MemoryRouter><QuizTribeSelect /></MemoryRouter>);
+    const subtitles = [...container.querySelectorAll('.zone-card-subtitle')];
+    expect(subtitles.length).toBeGreaterThan(0);
+    subtitles.forEach((el) => expect(el.style.color).toBe(''));
+
+    const { readFileSync } = await import('node:fs');
+    // vitest 從專案根目錄執行
+    const css = readFileSync('frontend/static/css/_game/zone.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = css.match(/\.zone-card-subtitle\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(rule).toMatch(/color:\s*var\(--yy-calm-text\)/);
+  });
+
   test('沒有任何一個族語顯示成建置中/停用狀態', () => {
     render(<MemoryRouter><QuizTribeSelect /></MemoryRouter>);
     expect(screen.queryByText('建置中，敬請期待')).not.toBeInTheDocument();

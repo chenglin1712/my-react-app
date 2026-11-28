@@ -29,8 +29,19 @@ export default function ReviewAttemptDetail({ quiz, reviewQuestions, onBack, onV
               <tr key={idx}>
                 <td>
                   {idx + 1}
-                  {isCorrect === true && <CheckCircle size={16} style={{ color: "var(--yy-green)" }} />}
-                  {isCorrect === false && <XCircle size={16} style={{ color: "var(--yy-red)" }} />}
+                  {/* FE4-13：圖示只靠形狀與顏色，報讀器念不出結果；圖示 aria-hidden，另加隱藏文字 */}
+                  {isCorrect === true && (
+                    <>
+                      <CheckCircle size={16} aria-hidden="true" style={{ color: "var(--yy-green)" }} />
+                      <span className="review-sr-only">答對</span>
+                    </>
+                  )}
+                  {isCorrect === false && (
+                    <>
+                      <XCircle size={16} aria-hidden="true" style={{ color: "var(--yy-red)" }} />
+                      <span className="review-sr-only">答錯</span>
+                    </>
+                  )}
                 </td>
                 <td>{getReviewQuestionLabel(item, idx)}</td>
                 <td>

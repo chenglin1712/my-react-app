@@ -68,7 +68,13 @@ export function useQuizPanelData(level, tribe) {
     // 少了這個旗標，quizInfo 會停在 null，使用者按「繳交」時呼叫端的
     // `if (!quizInfo) return;` 只是靜默不動作——畫面沒有任何提示，看起來
     // 就像按鈕壞掉。這裡把失敗顯性化，讓畫面能給出錯誤與重試入口。
-    const [uploadFailed, setUploadFailed] = useState(false);
+    // 稽核 FE4-16（驗證後修正）：原本是 effect 裡 setUploadFailed(true)，資料載入完成（isLoading=false）
+    // 的那一個 render 還是 false，作答畫面會先閃一幀、再切到「測驗建立失敗」（連帶專注模式與標題焦點被觸發）。
+    // 改成由「資料載入結果」直接推導：dataState 與 isLoading 在同一批次更新，這一個 render 就已經是失敗畫面。
+    // 只認「這份資料是為目前這份測驗抓回來的」（FE-10），換等級時舊資料不會誤判。
+    const hasQuestions = Boolean(data?.parts?.[0]?.questions);
+    const uploadFailed = dataState.key === quizKey && hasQuestions
+        && !(typeof data.quizId === "string" && data.quizId);
 
     const [userAnswers, setUserAnswers] = useState([]);
     const [userStars, setUserStars] = useState([]);
@@ -83,13 +89,11 @@ export function useQuizPanelData(level, tribe) {
     useEffect(() => {
         setQuizInfo(null);
         setSavedQuestions([]);
-        setUploadFailed(false);
     }, [quizKey]);
 
     //取得後端初級測驗資料
     useEffect(() => {
         let isMounted = true;
-        let timeoutId = null;
         async function fetchData() {
             setIsLoading(true);
             try {
@@ -98,22 +102,18 @@ export function useQuizPanelData(level, tribe) {
                     setDataState({ key: quizKey, payload: responseData });
                     if (responseData && responseData.parts &&
                         responseData.parts[0] && responseData.parts[0].questions) {
-                        // isMounted 只擋住了「排入 setTimeout」這一步，1000ms 後真正
-                        // 觸發的 callback 本身既沒有重新檢查 isMounted，清除函式也沒有
-                        // 把它 clear 掉。使用者在等待期間快速切換 level／tribe 或連點
-                        // 重試（retryCount 變動、這個 effect 重跑），舊的 callback 仍會
-                        // 照常觸發，用上一輪的資料把作答進度蓋掉。timeoutId 記下來，
-                        // effect 清除時一併 clearTimeout；callback 內再檢查一次
-                        // isMounted 當作雙重保險。
-                        timeoutId = setTimeout(() => {
-                            if (!isMounted) return;
-                            const qLen = responseData.parts[0].questions.length;
-                            setIsLoading(false);
-                            setDataLen(qLen);
-                            setUserAnswers(Array(qLen).fill(null));
-                            setUserStars(Array(qLen).fill("F"));
-                            setCurrentQuestionIndex(0);
-                        }, 1000);
+                        // 稽核 FE4-16：原本這裡再 setTimeout 1000ms 才顯示題目，資料已經在手上，
+                        // 使用者（連按「重新載入」也一樣）每次都白等 1 秒。改成資料一到就同步初始化。
+                        // 不另設「最短顯示時間」：載入畫面只是文字加轉圈，網路請求本身就要時間，
+                        // 刻意多留 300ms 只是把等待加回來；圖片已由下面的預載 effect 先行下載。
+                        // isMounted 仍要檢查：使用者在請求途中切換等級／族語或按重試時，
+                        // 舊請求晚回來不能用上一輪的資料蓋掉新一輪的作答進度。
+                        const qLen = responseData.parts[0].questions.length;
+                        setIsLoading(false);
+                        setDataLen(qLen);
+                        setUserAnswers(Array(qLen).fill(null));
+                        setUserStars(Array(qLen).fill("F"));
+                        setCurrentQuestionIndex(0);
                     } else {
                         setIsLoading(false);
                     }
@@ -128,7 +128,6 @@ export function useQuizPanelData(level, tribe) {
         fetchData();
         return () => {
             isMounted = false;
-            clearTimeout(timeoutId);
         };
     }, [level, tribe, retryCount, quizKey]);
 
@@ -145,10 +144,8 @@ export function useQuizPanelData(level, tribe) {
         // 伺服器沒有給 quizId（儲存失敗時整個請求會是 503，這裡是防禦）：作答結果無法儲存，要明確顯示失敗
         if (typeof data.quizId === "string" && data.quizId) {
             setQuizInfo({ id: data.quizId, ans: formatted.map((q) => q.answer) });
-            setUploadFailed(false);
         } else {
             setQuizInfo(null);
-            setUploadFailed(true);
         }
     }, [dataState, data, quizKey]);
 

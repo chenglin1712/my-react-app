@@ -3,10 +3,8 @@ import { act, renderHook } from '@testing-library/react';
 import { useQuizPanelData } from './useQuizPanelData';
 import { apiGet } from '../../utils/apiClient';
 
-/** 抓資料的 effect 用 isMounted 擋住 setTimeout(...) 的排程時機，但排程進去
- * 的 1000ms callback 本身既不會重新檢查 isMounted，清除函式也沒有把它
- * clear 掉。使用者快速切換 level／tribe，讓舊的 effect 在 1000ms 內被清除，
- * 舊的 callback 原本仍會照常觸發，用上一輪的資料把作答進度蓋掉。 */
+/** 稽核 FE4-16：原本資料回來後還要再等 1000ms 的 setTimeout 才顯示題目，已移除。
+ * 仍要保住的行為：使用者在請求途中切換 level／tribe，舊請求晚回來時不能用上一輪的資料蓋掉作答進度。 */
 vi.mock('../../utils/apiClient', () => ({ apiGet: vi.fn() }));
 
 function makeResponse(questionCount, marker = 'q', quizId = `quiz-${marker}`) {
@@ -23,7 +21,7 @@ function makeResponse(questionCount, marker = 'q', quizId = `quiz-${marker}`) {
   };
 }
 
-describe('useQuizPanelData 的延遲 setTimeout', () => {
+describe('useQuizPanelData 的載入時機（稽核 FE4-16）', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     apiGet.mockReset();
@@ -33,7 +31,7 @@ describe('useQuizPanelData 的延遲 setTimeout', () => {
     vi.useRealTimers();
   });
 
-  test('切換 level 後，舊的 setTimeout 不會用舊資料蓋掉新一輪的作答進度', async () => {
+  test('切換 level 後，上一輪晚回來的請求不會用舊資料蓋掉新一輪的作答進度', async () => {
     let resolveFirst;
     apiGet.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
 
@@ -42,24 +40,16 @@ describe('useQuizPanelData 的延遲 setTimeout', () => {
       { initialProps: { level: 1 } }
     );
 
-    // 第一輪請求先回來，isMounted 還是 true，1000ms 的 setTimeout 被排進去
+    // 第一輪請求還沒回來，使用者就切換了 level；第二輪請求也先不 resolve，維持在 loading 狀態。
+    apiGet.mockImplementationOnce(() => new Promise(() => {}));
+    rerender({ level: 2 });
+
+    // 第一輪這時才回來：effect 已被清除（isMounted = false），不能採用
     await act(async () => {
       resolveFirst(makeResponse(3));
       await Promise.resolve();
     });
 
-    // 使用者在 1000ms 內就切換了 level，effect 清除函式應該要 clearTimeout
-    // 掉舊的那個排程；第二輪請求先不 resolve，維持在 loading 狀態。
-    apiGet.mockImplementationOnce(() => new Promise(() => {}));
-    rerender({ level: 2 });
-
-    // 把時間推進超過原本第一輪的 1000ms：如果舊的 callback 沒有被清除，
-    // 這裡就會用第一輪的 3 題資料把 userAnswers 蓋成 [null, null, null]。
-    await act(async () => {
-      vi.advanceTimersByTime(1500);
-    });
-
-    // 第二輪還沒回應，不該有任何一輪的 setTimeout callback 執行過。
     expect(result.current.isLoading).toBe(true);
     expect(result.current.userAnswers).toEqual([]);
     expect(result.current.dataLen).toBe(0);
@@ -67,7 +57,7 @@ describe('useQuizPanelData 的延遲 setTimeout', () => {
     unmount();
   });
 
-  test('正常情況下（沒有中途切換）setTimeout 仍會如期把資料展開', async () => {
+  test('資料一回來就直接顯示題目，不再人為多等 1 秒（不推進任何計時器）', async () => {
     apiGet.mockResolvedValueOnce(makeResponse(2));
 
     const { result } = renderHook(() => useQuizPanelData(1, 'tayal'));
@@ -76,13 +66,30 @@ describe('useQuizPanelData 的延遲 setTimeout', () => {
       await Promise.resolve();
     });
 
-    await act(async () => {
-      vi.advanceTimersByTime(1000);
-    });
-
     expect(result.current.isLoading).toBe(false);
     expect(result.current.dataLen).toBe(2);
     expect(result.current.userAnswers).toEqual([null, null]);
+    expect(result.current.userStars).toEqual(['F', 'F']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('按重試時重新請求，回來後同樣直接顯示且作答進度歸零', async () => {
+    apiGet.mockResolvedValueOnce(makeResponse(2));
+    const { result } = renderHook(() => useQuizPanelData(1, 'tayal'));
+    await act(async () => { await Promise.resolve(); });
+
+    act(() => { result.current.handleAnswer(1); });
+    expect(result.current.userAnswers).toEqual([1, null]);
+
+    apiGet.mockResolvedValueOnce(makeResponse(3, 'retry'));
+    await act(async () => {
+      result.current.retry();
+      await Promise.resolve();
+    });
+
+    expect(apiGet).toHaveBeenCalledTimes(2);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.userAnswers).toEqual([null, null, null]);
   });
 });
 
@@ -116,6 +123,22 @@ describe('useQuizPanelData 的 quizId（伺服器建立測驗）', () => {
 
     expect(result.current.uploadFailed).toBe(true);
     expect(result.current.quizInfo).toBeNull();
+  });
+
+  // 稽核 FE4-16：資料載入完成的「同一個 render」就要是失敗狀態，不能先有一幀 isLoading=false 且 uploadFailed=false
+  test('沒有 quizId 時，從載入中直接進入失敗狀態，中間沒有「可作答」的 render', async () => {
+    apiGet.mockResolvedValueOnce(makeResponse(2, 'level1', null));
+    const frames = [];
+    renderHook(() => {
+      const state = useQuizPanelData(1, 'tayal');
+      frames.push({ isLoading: state.isLoading, uploadFailed: state.uploadFailed, hasData: Boolean(state.data?.parts?.[0]?.questions) });
+      return state;
+    });
+    await act(async () => { await Promise.resolve(); });
+
+    const loaded = frames.filter((f) => !f.isLoading && f.hasData);
+    expect(loaded.length).toBeGreaterThan(0);
+    loaded.forEach((f) => expect(f.uploadFailed).toBe(true));
   });
 
   test('切換等級時立刻作廢舊的 quizInfo 與失敗旗標，避免用上一份測驗的答案批改', async () => {
