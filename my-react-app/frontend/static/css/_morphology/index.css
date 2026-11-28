@@ -5,9 +5,9 @@
 
 .yy-morph-panel {
     margin: 16px 0;
-    border: var(--yy-border-width) solid var(--yy-ink);
+    border: var(--yy-border-width) solid var(--yy-calm-line);
     border-radius: var(--yy-radius-control);
-    background: var(--yy-surface);
+    background: var(--yy-calm-surface);
 }
 
 .yy-morph-toggle {
@@ -18,25 +18,25 @@
     width: 100%;
     padding: 12px 16px;
     border: none;
-    background: var(--yy-cream);
-    color: var(--yy-ink);
+    background: var(--yy-calm-tint-slate-1);
+    color: var(--yy-calm-text);
     font-weight: 700;
     font-size: 0.9375rem;
     cursor: pointer;
     text-align: left;
 }
 .yy-morph-toggle:focus-visible {
-    outline: 3px solid var(--yy-blue);
-    outline-offset: -3px;
+    outline: var(--yy-ui-focus-ring);
+    outline-offset: calc(var(--yy-ui-focus-offset) * -1);
 }
 .yy-morph-toggle small {
     font-weight: 400;
-    color: var(--yy-text-secondary);
+    color: var(--yy-calm-text-sub);
 }
 
 .yy-morph-body {
     padding: 14px 16px 16px;
-    border-top: 2px solid var(--yy-ink);
+    border-top: 2px solid var(--yy-calm-line);
 }
 
 .yy-morph-form {
@@ -48,20 +48,20 @@
     flex: 1 1 200px;
     min-width: 0;
     padding: 8px 12px;
-    border: var(--yy-border-width) solid var(--yy-ink);
+    border: var(--yy-border-width) solid var(--yy-calm-line);
     border-radius: var(--yy-radius-control);
     font-size: 0.9375rem;
 }
 .yy-morph-input:focus-visible {
-    outline: 3px solid var(--yy-blue);
-    outline-offset: 1px;
+    outline: var(--yy-ui-focus-ring);
+    outline-offset: var(--yy-ui-focus-offset);
 }
 .yy-morph-go {
     padding: 8px 18px;
-    border: var(--yy-border-width) solid var(--yy-ink);
+    border: var(--yy-border-width) solid var(--yy-calm-line);
     border-radius: var(--yy-radius-control);
-    background: var(--yy-gold);
-    color: var(--yy-ink);
+    background: var(--yy-calm-accent);
+    color: var(--yy-calm-accent-on);
     font-weight: 700;
     cursor: pointer;
 }
@@ -73,16 +73,16 @@
 .yy-morph-hint {
     margin: 8px 0 0;
     font-size: 0.8125rem;
-    color: var(--yy-text-muted);
+    color: var(--yy-calm-text-sub);
 }
 
 .yy-morph-error {
     margin: 10px 0 0;
     padding: 8px 12px;
-    border: var(--yy-border-width) solid var(--yy-red);
+    border: var(--yy-border-width) solid var(--yy-calm-danger);
     border-radius: var(--yy-radius-control);
-    background: var(--yy-danger-bg);
-    color: var(--yy-red);
+    background: var(--yy-calm-danger-bg);
+    color: var(--yy-calm-danger);
     font-size: 0.875rem;
 }
 
@@ -102,18 +102,18 @@
 
 .yy-morph-status {
     padding: 2px 8px;
-    border: 1.5px solid var(--yy-ink);
+    border: 1.5px solid var(--yy-calm-line);
     border-radius: var(--yy-radius-control);
-    background: var(--yy-surface);
+    background: var(--yy-calm-surface);
     font-size: 0.75rem;
     font-weight: 700;
 }
-.yy-morph-status-headword { background: var(--yy-success-bg); }
-.yy-morph-status-attested { background: var(--yy-info-bg); }
-.yy-morph-status-unknown { background: var(--yy-danger-bg); }
+.yy-morph-status-headword { background: var(--yy-calm-success-bg); }
+.yy-morph-status-attested { background: var(--yy-calm-info-bg); }
+.yy-morph-status-unknown { background: var(--yy-calm-danger-bg); }
 
 .yy-morph-token-gloss {
-    color: var(--yy-text-secondary);
+    color: var(--yy-calm-text-sub);
     font-size: 0.875rem;
 }
 
@@ -128,19 +128,19 @@
 
 .yy-morph-candidate {
     padding: 12px 14px;
-    border: var(--yy-border-width) solid var(--yy-ink);
+    border: var(--yy-border-width) solid var(--yy-calm-line);
     border-left-width: 6px;
     border-radius: var(--yy-radius-control);
-    background: var(--yy-cream);
+    background: var(--yy-calm-tint-slate-1);
 }
-.yy-morph-conf-dictionary { border-left-color: var(--yy-blue); }
-.yy-morph-conf-high { border-left-color: var(--yy-green); }
-.yy-morph-conf-medium { border-left-color: var(--yy-gold); }
+.yy-morph-conf-dictionary { border-left-color: var(--yy-data-1); }
+.yy-morph-conf-high { border-left-color: var(--yy-calm-success); }
+.yy-morph-conf-medium { border-left-color: var(--yy-calm-warning); }
 .yy-morph-conf-low {
-    border-left-color: var(--yy-text-muted);
+    border-left-color: var(--yy-calm-text-sub);
     border-style: dashed;
     border-left-style: solid;
-    background: var(--yy-cream);
+    background: var(--yy-calm-tint-slate-1);
 }
 
 .yy-morph-candidate-head {
@@ -153,17 +153,17 @@
 
 .yy-morph-badge {
     padding: 2px 8px;
-    border: 1.5px solid var(--yy-ink);
+    border: 1.5px solid var(--yy-calm-line);
     border-radius: var(--yy-radius-control);
-    background: var(--yy-surface);
+    background: var(--yy-calm-surface);
     font-size: 0.75rem;
     font-weight: 700;
     cursor: help;
 }
-.yy-morph-badge-dictionary { background: var(--yy-info-bg); }
-.yy-morph-badge-high { background: var(--yy-success-bg); }
-.yy-morph-badge-medium { background: var(--yy-warning-bg); }
-.yy-morph-badge-low { background: var(--yy-cream-dim); color: var(--yy-text-secondary); }
+.yy-morph-badge-dictionary { background: var(--yy-calm-info-bg); }
+.yy-morph-badge-high { background: var(--yy-calm-success-bg); }
+.yy-morph-badge-medium { background: var(--yy-calm-warning-bg); }
+.yy-morph-badge-low { background: var(--yy-calm-tint-slate-3); color: var(--yy-calm-text-sub); }
 
 /* 詞綴切分：詞根、詞綴、重疊各用不同底色，並且都有文字標題（不只靠顏色區分） */
 .yy-morph-segments {
@@ -175,33 +175,33 @@
 }
 .yy-morph-seg {
     padding: 2px 6px;
-    border: var(--yy-border-width) solid var(--yy-ink);
+    border: var(--yy-border-width) solid var(--yy-calm-line);
     margin-right: -2px;
 }
-.yy-morph-seg-root { background: var(--yy-surface); }
-.yy-morph-seg-affix { background: var(--yy-gold); color: var(--yy-ink); font-weight: 700; }
+.yy-morph-seg-root { background: var(--yy-calm-surface); }
+.yy-morph-seg-affix { background: var(--yy-calm-tint-copper-3); color: var(--yy-calm-text); font-weight: 700; }
 .yy-morph-seg-redup {
-    background: #e7d7f3;
+    background: var(--yy-calm-tint-olive-3);
     border-style: dashed;
 }
 
 .yy-morph-line {
     margin: 4px 0;
     font-size: 0.875rem;
-    color: var(--yy-text-secondary);
+    color: var(--yy-calm-text-sub);
 }
 .yy-morph-line code {
     padding: 1px 6px;
     border-radius: var(--yy-radius-control);
-    background: var(--yy-surface);
-    border: 1px solid var(--yy-text-muted);
-    color: var(--yy-ink);
+    background: var(--yy-calm-surface);
+    border: 1px solid var(--yy-calm-text-sub);
+    color: var(--yy-calm-text);
 }
 
 .yy-morph-rule-function { margin-left: 10px; }
 
 .yy-morph-muted {
-    color: var(--yy-text-muted);
+    color: var(--yy-calm-text-sub);
     font-weight: 400;
 }
 
@@ -209,7 +209,7 @@
     list-style: none;
     margin: 8px 0 0;
     padding: 8px 0 0;
-    border-top: 1px dashed var(--yy-text-muted);
+    border-top: 1px dashed var(--yy-calm-text-sub);
     font-size: 0.875rem;
 }
 .yy-morph-examples li {
@@ -220,7 +220,7 @@
     margin: 4px 0;
 }
 .yy-morph-example-original { font-weight: 700; }
-.yy-morph-example-chinese { color: var(--yy-text-secondary); }
+.yy-morph-example-chinese { color: var(--yy-calm-text-sub); }
 
 .yy-morph-attested {
     margin-top: 8px;
@@ -230,28 +230,28 @@
 .yy-morph-audio-btn {
     border: none;
     background: none;
-    color: var(--yy-blue);
+    color: var(--yy-calm-accent);
     cursor: pointer;
     padding: 0 2px;
     vertical-align: middle;
 }
 @media (hover: hover) and (pointer: fine) {
-  .yy-morph-audio-btn:hover { color: var(--yy-red); }
+  .yy-morph-audio-btn:hover { color: var(--yy-calm-text); }
 }
 .yy-morph-audio-btn:focus-visible {
-    outline: 2px solid var(--yy-blue);
-    outline-offset: 2px;
+    outline: var(--yy-ui-focus-ring);
+    outline-offset: var(--yy-ui-focus-offset);
 }
 
 .yy-morph-note {
     margin: 10px 0 0;
     font-size: 0.8125rem;
-    color: var(--yy-text-secondary);
+    color: var(--yy-calm-text-sub);
 }
 .yy-morph-disclaimer {
     margin: 12px 0 0;
     font-size: 0.75rem;
-    color: var(--yy-text-muted);
+    color: var(--yy-calm-text-sub);
 }
 
 /* ---------- 翻譯依據面板裡的緊湊版 ---------- */
@@ -263,14 +263,14 @@
 .yy-morph-inline-btn {
     margin-top: 8px;
     padding: 4px 12px;
-    border: var(--yy-border-width) solid var(--yy-ink);
+    border: var(--yy-border-width) solid var(--yy-calm-line);
     border-radius: var(--yy-radius-control);
-    background: var(--yy-surface);
+    background: var(--yy-calm-surface);
     font-size: 0.8125rem;
     font-weight: 700;
     cursor: pointer;
 }
 @media (hover: hover) and (pointer: fine) {
-  .yy-morph-inline-btn:hover { background: var(--yy-gold); color: var(--yy-ink); }
+  .yy-morph-inline-btn:hover { background: var(--yy-calm-accent); color: var(--yy-calm-accent-on); }
 }
 .yy-morph-inline-btn:disabled { opacity: 0.55; cursor: wait; }

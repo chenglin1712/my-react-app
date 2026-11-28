@@ -161,6 +161,55 @@ a.ann-item:focus-visible {
     outline-offset: -3px;
 }
 
+/* ---------- 展開內文（稽核 FE2-01）：純文字、保留後台輸入的換行 ---------- */
+
+.ann-body {
+    padding: 0 4px 12px;
+}
+
+.ann-body__toggle {
+    min-height: var(--yy-control-md);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--yy-calm-text);
+    font: inherit;
+    font-size: var(--yy-text-sm);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    cursor: pointer;
+}
+
+.ann-body__toggle:focus-visible {
+    outline: var(--yy-ui-focus-ring);
+    outline-offset: var(--yy-ui-focus-offset);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ann-body__toggle:hover {
+        text-decoration-thickness: 2px;
+    }
+}
+
+.ann-body__text {
+    margin: 4px 0 0;
+    line-height: 1.8;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.ann-body__state {
+    margin: 4px 0 0;
+    color: var(--yy-calm-text-sub);
+    font-size: var(--yy-text-sm);
+}
+
+.ann-body__state p {
+    margin: 0;
+}
+
 /* ---------- 載入更多、狀態 ---------- */
 
 .ann-more {

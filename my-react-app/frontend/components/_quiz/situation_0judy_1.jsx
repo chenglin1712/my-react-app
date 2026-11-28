@@ -11,6 +11,8 @@ import "../../static/css/_quiz/situation_0judy_1.css";
 import { Star } from "lucide-react";
 import ChartFigure from "../ui/ChartFigure";
 
+// 稽核 FE4-22：圖表與星星的顏色一律取設計 token（var() 在 SVG 屬性與 style 都能解析），
+// 不再寫死 hex，淺深色主題才會跟著換；強調色用 --yy-calm-accent（銅褐）。
 const SituationSummary = ({ summary, radarData }) => {
   const ticks = [0, 20, 40, 60, 80, 100];
   const renderRadiusTick = ({ x, y, payload }) => (
@@ -56,8 +58,8 @@ const SituationSummary = ({ summary, radarData }) => {
                 key={i}
                 size={18}
                 strokeWidth={2}
-                fill={i < difficultyLevel ? "#8A6816" : "none"}
-                color="#8A6816"
+                fill={i < difficultyLevel ? "var(--yy-calm-accent)" : "none"}
+                color="var(--yy-calm-accent)"
                 style={{ marginRight: "4px" }}
               />
             ))}
@@ -82,27 +84,27 @@ const SituationSummary = ({ summary, radarData }) => {
       >
         <ResponsiveContainer width="100%" height={350}>
           <RadarChart cx="50%" cy="50%" outerRadius="80%" data={radarData}>
-            <PolarGrid stroke="#EFE1C4" />
+            <PolarGrid stroke="var(--yy-calm-line)" strokeOpacity={0.35} />
             <PolarAngleAxis
               dataKey="category"
-              tick={{ fill: "#221812", fontSize: 14 }}
+              tick={{ fill: "var(--yy-calm-text)", fontSize: 14 }}
             />
             <PolarRadiusAxis domain={[0, 100]} ticks={ticks} tick={renderRadiusTick} axisLine={false} />
             <Tooltip
               contentStyle={{
-                backgroundColor: "#ffffff",
+                backgroundColor: "var(--yy-calm-surface)",
                 borderRadius: 'var(--yy-radius-tag)',
-                border: "1.5px solid #221812",
+                border: "1.5px solid var(--yy-calm-line)",
                 fontSize: 14,
-                boxShadow: "0 10px 30px rgba(41, 45, 49, 0.18)",
+                boxShadow: "var(--yy-elev-3)",
               }}
-              labelStyle={{ color: "#221812", fontWeight: 600 }}
+              labelStyle={{ color: "var(--yy-calm-text)", fontWeight: 600 }}
             />
             <Radar
               name="分數"
               dataKey="score"
-              stroke="#9E1B24"
-              fill="#9E1B24"
+              stroke="var(--yy-calm-accent)"
+              fill="var(--yy-calm-accent)"
               fillOpacity={0.3}
               strokeWidth={2}
             />

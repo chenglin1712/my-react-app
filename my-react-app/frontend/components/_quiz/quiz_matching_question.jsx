@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, CircleCheck, CircleX } from "lucide-react";
+import { announce } from "../../utils/announce";
 
 // 中高級「配合題」作答元件。
 // 設計上刻意跟初/中級一樣採「單題單一純量分數」(1=全對 / 2=作答有誤)，
@@ -77,6 +78,9 @@ const MatchingQuestion = ({ question, answered, resultValue, onAnswer }) => {
             setMatches(newMatches);
             setSelectedWord(null);
             setShowMistakeHint(false);
+            // FE4-03：配對成功只靠變色，報讀器使用者不知道已配好；用全站常駐的 live region 公告
+            // （下方 role=status 只放配錯提示，配對成功不另外渲染文字）。
+            announce(`「${cn}」與「${wordVal}」配對成功`);
 
             if (Object.keys(newMatches).length === question.pairs.length) {
                 setIsFinished(true);
@@ -99,13 +103,25 @@ const MatchingQuestion = ({ question, answered, resultValue, onAnswer }) => {
         if (!isCn && matchedWords.has(word)) return "match-btn matched";
         return "match-btn";
     };
+    // FE4-03：選取與已配對原本只靠 className 的顏色，報讀器聽不出來。選取中用 aria-pressed，
+    // 已配對的補一段只給報讀器的文字說明跟誰配成一組。
+    const isPressed = (word, isCn) => selectedWord?.word === word && selectedWord.isCn === isCn;
+    const matchedPartner = (word, isCn) => {
+        if (isCn) return matches[word];
+        const entry = Object.entries(matches).find(([, w]) => w === word);
+        return entry ? entry[0] : undefined;
+    };
+    const renderMatchedText = (word, isCn) => {
+        const partner = matchedPartner(word, isCn);
+        return partner === undefined ? null : <span className="visually-hidden">{`（已與「${partner}」配對）`}</span>;
+    };
 
     return (
         <div className="match-board">
             <h5 className="match-board-title"><Link size={18} />&nbsp;配合題：請將左右兩側配對</h5>
             <p className="match-rule">配錯可以再選，全部配對完成後才計分；中途配錯過，本題算答錯。</p>
             <div className="match-grid">
-                <div className="match-col">
+                <div className="match-col" role="group" aria-label="中文">
                     {leftList.map((cn) => (
                         <button
                             key={cn}
@@ -113,12 +129,14 @@ const MatchingQuestion = ({ question, answered, resultValue, onAnswer }) => {
                             className={getButtonClass(cn, true)}
                             onClick={() => handleSelect(cn, true)}
                             disabled={isFinished}
+                            aria-pressed={isPressed(cn, true)}
                         >
                             {cn}
+                            {renderMatchedText(cn, true)}
                         </button>
                     ))}
                 </div>
-                <div className="match-col">
+                <div className="match-col" role="group" aria-label="族語">
                     {rightList.map((wordItem) => (
                         <button
                             key={wordItem.word}
@@ -126,8 +144,10 @@ const MatchingQuestion = ({ question, answered, resultValue, onAnswer }) => {
                             className={getButtonClass(wordItem.word, false)}
                             onClick={() => handleSelect(wordItem.word, false)}
                             disabled={isFinished}
+                            aria-pressed={isPressed(wordItem.word, false)}
                         >
                             {wordItem.word}
+                            {renderMatchedText(wordItem.word, false)}
                         </button>
                     ))}
                 </div>

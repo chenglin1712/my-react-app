@@ -274,3 +274,24 @@ describe('ScenarioQuiz 的答對答錯回饋動態（Apple 化步驟 4-6b）', (
     expect(container.querySelector('.scenario-quiz-feedback')).not.toHaveClass('is-springy');
   });
 });
+
+describe('ScenarioQuiz 作答後的焦點（FE4-06）', () => {
+  beforeEach(() => {
+    apiGet.mockReset();
+    trackEvent.mockReset();
+    apiGet.mockResolvedValue(responseData);
+  });
+
+  test('作答後選項不用 disabled（焦點不遺失），改 aria-disabled，且重複點擊不再作答', async () => {
+    renderQuiz();
+    const option = await screen.findByRole('button', { name: /Mhway su balay/ });
+    option.focus();
+    fireEvent.click(option, { detail: 0 });
+    expect(option).not.toBeDisabled();
+    expect(option).toHaveAttribute('aria-disabled', 'true');
+    expect(document.activeElement).toBe(option);
+    const other = screen.getByRole('button', { name: /Lokah su/ });
+    fireEvent.click(other, { detail: 0 });
+    expect(trackEvent).toHaveBeenCalledTimes(1);
+  });
+});

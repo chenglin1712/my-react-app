@@ -2,6 +2,7 @@ import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import WordMatch from './wordMatch';
+import { ANNOUNCE_EVENT } from '../../utils/announce';
 
 vi.mock('../../utils/authAudio', () => ({ createAuthorizedAudio: vi.fn() }));
 vi.mock('lottie-web', () => ({ default: { loadAnimation: () => ({ addEventListener: vi.fn(), destroy: vi.fn() }) } }));
@@ -87,5 +88,67 @@ describe('WordMatch 配對識別（回歸測試：原本用中文/泰雅語文�
     await user.click(rightButtons[1]); // id 0 → 正確
 
     expect(screen.getByText('全部配對正確')).toBeInTheDocument();
+  });
+});
+
+describe('WordMatch 無障礙狀態（FE4-03、FE4-04）', () => {
+  const THREE = {
+    pairs: [
+      { cn: '房子', tayal: { word: 'ngasal', audio: null } },
+      { cn: '水', tayal: { word: 'qsiya', audio: null } },
+      { cn: '山', tayal: { word: 'rgyax', audio: null } },
+    ],
+  };
+  let handler;
+
+  beforeEach(() => {
+    handler = vi.fn();
+    window.addEventListener(ANNOUNCE_EVENT, handler);
+  });
+  afterEach(() => {
+    window.removeEventListener(ANNOUNCE_EVENT, handler);
+  });
+  const messages = () => handler.mock.calls.map((c) => c[0].detail.message);
+
+  test('選取中的按鈕 aria-pressed，已配對的按鈕帶「已與某詞配對」文字並公告', async () => {
+    const user = userEvent.setup();
+    render(<WordMatch question={THREE} onSelect={vi.fn()} onConfirm={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: '房子' }));
+    expect(screen.getByRole('button', { name: '房子', pressed: true })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'ngasal' }));
+    expect(screen.getByRole('button', { name: '房子（已與「ngasal」配對）', pressed: false })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ngasal（已與「房子」配對）' })).toBeInTheDocument();
+    expect(messages()).toContain('「房子」與「ngasal」配對正確');
+  });
+
+  test('第 0 組的中文配好後也會變色（回歸：matches 的值是 0 時被當成未配對）', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<WordMatch question={THREE} onSelect={vi.fn()} onConfirm={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: '房子' })); // 房子是第 0 組
+    await user.click(screen.getByRole('button', { name: 'ngasal' }));
+    const left = [...container.querySelectorAll('.left button')].find((b) => b.textContent.startsWith('房子'));
+    expect(left).toHaveClass('selected');
+  });
+
+  test('配錯時念出錯誤與正解，配錯的兩個按鈕帶「配錯」文字', async () => {
+    const user = userEvent.setup();
+    render(<WordMatch question={THREE} onSelect={vi.fn()} onConfirm={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: '水' }));
+    await user.click(screen.getByRole('button', { name: 'rgyax' }));
+    expect(messages()).toContain('錯誤。「水」的正解是「qsiya」');
+    expect(screen.getByRole('button', { name: '水（配錯）' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'rgyax（配錯）' })).toBeDisabled();
+  });
+
+  test('全部配對正確時念出結果', async () => {
+    const user = userEvent.setup();
+    render(<WordMatch question={THREE} onSelect={vi.fn()} onConfirm={vi.fn()} />);
+    for (const [cn, word] of [['房子', 'ngasal'], ['水', 'qsiya'], ['山', 'rgyax']]) {
+      await user.click(screen.getByRole('button', { name: cn }));
+      await user.click(screen.getByRole('button', { name: word }));
+    }
+    expect(messages()).toContain('全部配對正確');
   });
 });

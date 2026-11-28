@@ -48,7 +48,9 @@ const QuizTribeSelect = () => {
               <div className="zone-card-icon" aria-hidden="true"><NotebookPen size={44} strokeWidth={2} /></div>
               <div className="zone-card-body">
                 <h2 className="zone-card-title">{tribe.name}族語</h2>
-                <p className="zone-card-subtitle" style={{ color: TRIBE_COLOR_BY_SLUG[tribe.slug] }}>
+                {/* 稽核 D1-04：原本用族語識別色當羅馬拼音的文字色，Payuan 對比只有 2.3:1、深色模式更低；
+                    DESIGN.md 明訂族語色不當文字色，改由 zone.css 的主文字色呈現，族語色只留在卡片細邊框 */}
+                <p className="zone-card-subtitle">
                   {tribe.roman}
                 </p>
               </div>

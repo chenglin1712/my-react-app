@@ -142,6 +142,8 @@ export default function SentenceSpeak({ question, _selected, checked, onSelect, 
       }
 
       setScore(data.score);
+      // 稽核 FE4-04（驗證後修正）：評分結果只出現在畫面上，要公告對錯，格式與其餘四種題型一致
+      announce(data.passed ? `正確。分數：${data.score}` : `錯誤。分數：${data.score}`);
       setResult(data.passed ? "correct" : "wrong");
       onSelect?.({
         result: data.passed,

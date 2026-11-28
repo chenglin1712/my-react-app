@@ -71,6 +71,16 @@ describe('SentenceOrder 重複單字識別（回歸測試：原本用單字文�
     rerender(<SentenceOrder question={QUESTION} checked={true} onSelect={onSelect} onConfirm={onConfirm} />);
     expect(screen.getByText('正確')).toBeInTheDocument();
   });
+
+  test('FE4-04：按確認後念出對錯與正確答案（確認鈕會被結果取代，報讀器不會自己念）', () => {
+    const handler = vi.fn();
+    window.addEventListener(ANNOUNCE_EVENT, handler);
+    render(<SentenceOrder question={QUESTION} checked={false} onSelect={vi.fn()} onConfirm={vi.fn()} />);
+    clickWord(getWordButtons()[1]); // 只放 balay：順序不對
+    fireEvent.click(screen.getByRole('button', { name: '確認' }));
+    expect(handler.mock.calls.map((c) => c[0].detail.message)).toContain('錯誤。正確答案：na balay na');
+    window.removeEventListener(ANNOUNCE_EVENT, handler);
+  });
 });
 
 describe('SentenceOrder 鍵盤操作（審查項 P1-4）', () => {

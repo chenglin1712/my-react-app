@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Link as LinkIcon, Volume2, CircleCheck, CircleX } from "lucide-react";
 import useAuthorizedAudioPlayback from "../../hooks/useAuthorizedAudioPlayback";
 import { playCorrectSound } from "../../utils/correctSound";
+import { announce } from "../../utils/announce";
 
 // Fisher–Yates shuffle
 function shuffle(arr) {
@@ -67,6 +68,8 @@ export default function WordMatch({ question, _selected, _checked, onSelect, onC
       if (Object.keys(newMatches).length === question.pairs.length) {
         setIsFinished(true);
         stopAudio();
+        // FE4-04：結果文字是作答完才出現的，報讀器不會自己念；用全站常駐的 live region 公告。
+        announce("全部配對正確");
         onSelect?.({
           result: true,
           userAnswer: Object.fromEntries(
@@ -78,11 +81,17 @@ export default function WordMatch({ question, _selected, _checked, onSelect, onC
         });
         playCorrectSound();
         onConfirm?.(true);
+      } else {
+        // FE4-03：配對成功只靠按鈕變色，報讀器使用者不知道這一組已經配好。
+        announce(`「${tokenById[cnId].cn}」與「${tokenById[tayalId].tayal.word}」配對正確`);
       }
     } else {
+      // 配錯一組就整題結束並顯示正解：DESIGN.md 階段 6「已確認為設計、不是瑕疵」明文定案，
+      // 與基礎配合題（quiz_matching_question.jsx，配錯可再選）刻意不同，稽核 FE4-05 不改規則。
       setWrongPair({ cnId, chosenTayalId: tayalId });
       setIsFinished(true);
       stopAudio();
+      announce(`錯誤。「${tokenById[cnId].cn}」的正解是「${tokenById[cnId].tayal.word}」`);
       onSelect?.({
         result: false,
         userAnswer: { [tokenById[cnId].cn]: tokenById[tayalId].tayal.word },
@@ -99,7 +108,7 @@ export default function WordMatch({ question, _selected, _checked, onSelect, onC
       if (wrongPair) {
         if (isCn) {
           if (id === wrongPair.cnId) return "custom-btn wrong";
-          if (matches[id]) return "custom-btn selected";
+          if (matches[id] !== undefined) return "custom-btn selected";
         } else {
           if (id === wrongPair.chosenTayalId) return "custom-btn wrong";
           if (id === wrongPair.cnId) return "custom-btn correct";
@@ -111,10 +120,31 @@ export default function WordMatch({ question, _selected, _checked, onSelect, onC
     } else {
       if (isCn && selectedToken?.id === id && selectedToken.isCn) return "custom-btn selected";
       if (!isCn && selectedToken?.id === id && !selectedToken.isCn) return "custom-btn selected";
-      if (isCn && matches[id]) return "custom-btn selected";
+      // matches 的值是 id，第 0 組的 id 是 0（falsy）；原本用 matches[id] 判斷，第 0 組中文配好了也不會變色。
+      if (isCn && matches[id] !== undefined) return "custom-btn selected";
       if (!isCn && Object.values(matches).includes(id)) return "custom-btn selected";
     }
     return "custom-btn";
+  };
+
+  // FE4-03：選取、已配對、配錯原本只靠 className 的顏色呈現。正確配對的兩邊 id 相同，
+  // 所以「跟誰配對」就是同一個 id 的另一欄。
+  const isPressed = (id, isCn) =>
+    !isFinished && selectedToken?.id === id && selectedToken.isCn === isCn;
+  const getStatusText = (id, isCn) => {
+    if (isFinished && wrongPair) {
+      if (isCn && id === wrongPair.cnId) return "（配錯）";
+      if (!isCn && id === wrongPair.chosenTayalId) return "（配錯）";
+    }
+    const matched = isCn ? matches[id] !== undefined : Object.values(matches).includes(id);
+    if (!matched) return "";
+    return isCn
+      ? `（已與「${tokenById[id].tayal.word}」配對）`
+      : `（已與「${tokenById[id].cn}」配對）`;
+  };
+  const renderStatus = (id, isCn) => {
+    const text = getStatusText(id, isCn);
+    return text ? <span className="visually-hidden">{text}</span> : null;
   };
 
   return (
@@ -125,7 +155,7 @@ export default function WordMatch({ question, _selected, _checked, onSelect, onC
 
       <div className="options-grid">
         {/* 中文 */}
-        <div className="left">
+        <div className="left" role="group" aria-label="中文">
           {leftList.map((id) => (
             <button
               type="button"
@@ -133,14 +163,16 @@ export default function WordMatch({ question, _selected, _checked, onSelect, onC
               className={getButtonClass(id, true)}
               onClick={() => handleSelect(id, true)}
               disabled={isFinished}
+              aria-pressed={isPressed(id, true)}
             >
               {tokenById[id].cn}
+              {renderStatus(id, true)}
             </button>
           ))}
         </div>
 
-        {/* 泰雅語 */}
-        <div className="right">
+        {/* 族語 */}
+        <div className="right" role="group" aria-label="族語">
           {rightList.map((id) => (
             <button
               type="button"
@@ -152,14 +184,16 @@ export default function WordMatch({ question, _selected, _checked, onSelect, onC
                 playAudio(tokenById[id].tayal.audio);
               }}
               disabled={isFinished}
+              aria-pressed={isPressed(id, false)}
             >
               {tokenById[id].tayal.word}
               {tokenById[id].tayal.audio && (
-                <span className="cursor-pointer text-sm">
+                <span className="cursor-pointer text-sm" aria-hidden="true">
                   &nbsp;
                   <Volume2 size={15} className="inline ml-1" />
                 </span>
               )}
+              {renderStatus(id, false)}
             </button>
           ))}
         </div>

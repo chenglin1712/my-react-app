@@ -43,10 +43,10 @@ describe('SituationDashboard（回歸測試：原本未知的題型 key 會讓 t
     expect(screen.getAllByText('尚無資料').length).toBe(2);
   });
 
-  test('「其他題型」的保底顏色對白色文字的對比至少 4.5:1', () => {
+  test('「其他題型」的保底顏色取 --yy-calm-text-sub token（稽核 D1-05：不寫死色碼；文字用 --yy-data-on，兩種主題對比 ≥ 4.5:1）', () => {
     render(<SituationDashboard data={[]} typeRatio={{ unknownType: 5 }} />);
     const swatch = document.querySelector('.situation-legend-color');
-    // #6B5A47 對白色約 6.2:1；原本的 #B0B0B0 只有 2.1:1
-    expect(swatch.style.backgroundColor).toBe('rgb(107, 90, 71)');
+    // 原本寫死 #6B5A47；更早的 #B0B0B0 搭白字只有 2.1:1
+    expect(swatch.style.backgroundColor).toBe('var(--yy-calm-text-sub)');
   });
 });

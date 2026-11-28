@@ -454,9 +454,10 @@ describe("動態規則不退回舊寫法", () => {
   };
   const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-  it("按壓回饋（步驟 1-7）：導覽項、功能卡、專題卡、消息與公告列表列在一般模式按下都縮放（--yy-ui-press 或 0.99 級的列表列），只動 transform", () => {
+  it("按壓回饋（步驟 1-7）：導覽項、專題卡、消息與公告列表列在一般模式按下都縮放（--yy-ui-press 或 0.99 級的列表列），只動 transform", () => {
     const PRESS = /^transform:\s*scale\((?:var\(--yy-ui-press\)|0\.99\d*)\);?$/;
-    const REQUIRED = [".menu-item", ".home-func-card", "a.ann-item", ".topic-card", "a.news-text-item"];
+    // FE2-16：功能卡（.home-func-card）所在的 functionBtn.jsx／functionBtn.css 已無頁面引用而刪除，從清單移除
+    const REQUIRED = [".menu-item", "a.ann-item", ".topic-card", "a.news-text-item"];
     const missing = [];
     REQUIRED.forEach((sel) => {
       const re = new RegExp(`(?:^|[\\s,}])${escRe(sel)}:active(?:\\s*,[^{]*)?\\s*\\{([^}]*)\\}`, "gm");

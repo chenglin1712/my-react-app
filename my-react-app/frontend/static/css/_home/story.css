@@ -134,10 +134,18 @@
     display: flex;
     flex-direction: column;
     justify-content: center;
+    /* FE2-07：內容比舞台高時，置中會把上下兩端一起裁掉（小標與略過連結都看不到）。
+       safe center 在放得下時照舊置中、放不下時改從上方排；不支援的瀏覽器會忽略這行，沿用上一行。 */
+    justify-content: safe center;
     gap: var(--yy-space-4);
     padding: var(--story-pad);
+    /* FE2-07 最後防線：正常情況放得下、不會出現捲軸；後台填了特別長的標題仍放不下時，
+       右欄可以自己捲，不會有步驟或略過連結被舞台的 overflow:hidden 裁掉而碰不到 */
+    overflow-x: hidden;
+    overflow-y: auto;
 }
 
+/* FE2-13：小標改成 h2，清掉標題元素預設的字級與外距，外觀與原本的 <p> 相同 */
 .home-story__kicker {
     margin: 0;
     font-size: var(--yy-text-sm);
@@ -165,9 +173,12 @@
     transition: opacity 450ms var(--ease-out), background-color 450ms var(--ease-out), transform var(--dur-spring) var(--ease-spring);
 }
 
-/* 5 步以上：右側清單縮一級，舞台高度不變也放得下（6 步 + 展開的一步 + 小標與連結） */
+/* 5 步以上：右側清單縮一級，舞台高度不變也放得下（6 步 + 展開的一步 + 小標與連結）。
+   首頁的步驟標題是 h3（FE2-13）；後台預覽（StoryEditor）仍用 <b>，兩種都要吃到同一套樣式 */
 .home-story[data-count="5"] .home-story__step b,
-.home-story[data-count="6"] .home-story__step b {
+.home-story[data-count="6"] .home-story__step b,
+.home-story[data-count="5"] .home-story__step h3,
+.home-story[data-count="6"] .home-story__step h3 {
     font-size: clamp(18px, 2.2vw, 26px);
 }
 
@@ -183,7 +194,9 @@
     color: var(--yy-calm-text-sub);
 }
 
-.home-story__step b {
+.home-story__step b,
+.home-story__step h3 {
+    margin: 0;
     font-size: clamp(22px, 3vw, 34px);
     font-weight: 900;
     line-height: 1.2;
@@ -210,8 +223,11 @@
     transform: translateX(8px);
 }
 
+/* FE2-08：原本固定 96px，後台允許 80 字，欄寬較窄或放大字級時最後一行會被切掉。
+   上限改用 em 跟著字級放大：10em 約 6 行，桌面最窄的右欄（約 16 字一行）放 80 字也有餘裕；
+   這只是展開動畫的終點，實際高度仍是內容本身。字級放到很大時舞台會先改成堆疊版（見下方窄螢幕區塊），不受這個上限限制 */
 .home-story__step.is-on p {
-    max-height: 96px;
+    max-height: 10em;
     opacity: 1;
 }
 
@@ -254,9 +270,17 @@
     outline-offset: var(--yy-ui-focus-offset);
 }
 
-/* ---------- 窄螢幕：不釘住，所有步驟全部展開 ---------- */
+/* FE2-13：略過連結的後備目標（本段結尾、高度 0）。捲過去時讓開貼頂選單列的高度（同 --story-top 80px；
+   這個元素在 .home-story 外面，讀不到那個變數） */
+.home-story__end {
+    scroll-margin-top: 80px;
+}
 
-@media (max-width: 900px) {
+/* ---------- 窄螢幕，或視窗矮到 580px 以下：不釘住，所有步驟全部展開 ---------- */
+/* FE2-07：矮到連收緊版都放不下 6 步時（含放大預設字級），改用手機的堆疊版，內容不會被裁。
+   斷點要與 HomeStory.jsx 的 WIDE 互補 */
+
+@media (max-width: 900px), (max-height: 36.25em) {
     .home-story {
         height: auto;
     }
@@ -295,9 +319,57 @@
         opacity: 1;
     }
 
-    .home-story__step p {
-        max-height: 96px;
+    /* FE2-08：堆疊版每一步都展開、沒有展開動畫，直接用內容的自然高度，窄欄或放大字級都不截斷。
+       目前這一步（is-on）在上方有 10em 上限的規則且權重較高，要另外蓋掉 */
+    .home-story__step p,
+    .home-story__step.is-on p {
+        max-height: none;
         opacity: 1;
+    }
+}
+
+/* ---------- 矮視窗（桌面寬、高度 800px 以下，例如 1366×768、1280×720 的筆電）：仍釘住，右欄收緊 ---------- */
+/* FE2-07：舞台最高只有「視窗高 − 104px」，原本的外距與標題字級在 5、6 步時放不下，置中後上下被裁。
+   這裡只縮外距、間距與標題字級（隨視窗高度 clamp），動態、配色、版面結構都不變。
+   用 em 寫斷點：瀏覽器放大預設字級時，也會一起判定成「不夠高」。
+   寬度條件寫成「不是 900px 以下」，沿用全站統一的 900 斷點（不另開 901）；手機版完全不受影響。
+   放在堆疊版之後：兩者重疊的極矮桌面視窗，這裡只多縮外距與字級，不碰堆疊版設定的屬性 */
+@media not all and (max-width: 900px) {
+    @media (max-height: 50em) {
+        .home-story__stage {
+            /* 原本 min-height 520px 在 600px 以下的視窗會比可見範圍還高，下緣（略過連結）落在畫面外 */
+            min-height: 0;
+        }
+
+        .home-story__copy {
+            gap: var(--yy-space-2);
+            padding-block: clamp(14px, 3dvh, 40px);
+        }
+
+        .home-story__step b,
+        .home-story__step h3 {
+            font-size: clamp(20px, 4dvh, 30px);
+        }
+
+        .home-story[data-count="5"] .home-story__step b,
+        .home-story[data-count="6"] .home-story__step b,
+        .home-story[data-count="5"] .home-story__step h3,
+        .home-story[data-count="6"] .home-story__step h3 {
+            font-size: clamp(18px, 3dvh, 24px);
+        }
+
+        .home-story__step {
+            padding-block: 8px;
+        }
+
+        .home-story[data-count="5"] .home-story__step,
+        .home-story[data-count="6"] .home-story__step {
+            padding-block: 6px;
+        }
+
+        .home-story__steps {
+            gap: var(--yy-space-1);
+        }
     }
 }
 

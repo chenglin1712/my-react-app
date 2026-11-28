@@ -3,6 +3,7 @@
  * 後端 article_doc.py 是最終的把關；這裡的檢查是第二道防線：就算資料庫裡有不合規的內容，
  * 前台也只渲染白名單內的節點，不安全的網址整個略過。
  */
+import { classifyLink } from "../_home/safeLinks";
 
 // 選項型屬性的固定清單：編輯器的選單、前台渲染器、後端白名單（article_doc.py）三處一致。
 // key 是存進文件的值，label 是給編輯者看的名稱；顏色的實際色碼在 rich-palette.css，文件裡永遠不存色碼或 CSS。
@@ -86,14 +87,10 @@ export function safeHref(value) {
     const url = value.trim();
     if (!url) return null;
     if (isSafeMailto(url)) return { href: url, external: false, mail: true };
-    if (url.startsWith("/") && !url.startsWith("//") && !url.includes("\\")) return { href: url, external: false };
-    try {
-        const parsed = new URL(url);
-        if (parsed.protocol === "https:" && !parsed.username && !parsed.password) return { href: url, external: true };
-    } catch {
-        // 不是合法網址就當作沒有連結
-    }
-    return null;
+    // 稽核 WP-11 驗證：站內路徑與 https 一律交給 _home/safeLinks 的 classifyLink 判斷
+    // （擋 "/\n/evil.com"、"/.//evil.com"、"/\evil.com"、"//evil.com"、javascript: 等）；
+    // safeLinks.js 不匯入任何元件，所以 _topic → _home 沒有循環匯入。
+    return classifyLink(url);
 }
 
 /** 圖片只收 Cloudinary 的 https 網址，與後端 validate_cloudinary_image_url 同一個意思 */
@@ -138,9 +135,26 @@ export function hasDocContent(doc) {
     return found;
 }
 
-/** "2026-10-19" → "2026 年 10 月 19 日"；格式不對就回空字串（不顯示日期，也不顯示 Invalid Date） */
+// 稽核 FE2-04：讀者在台灣，帶時間的值一律換成台灣日期再顯示；用瀏覽器所在時區或 UTC 切日，
+// 台灣凌晨 0–8 點發布的專題會顯示成前一天。
+const TAIPEI_DATE_PARTS = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Taipei", year: "numeric", month: "numeric", day: "numeric",
+});
+// 只收明確帶時區（Z 或 ±hh:mm）的 ISO 時間；不帶時區的時間無法判斷是哪一地的時間，當作格式不對
+const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * "2026-10-19" → "2026 年 10 月 19 日"（純日期：後端已用台灣日期輸出，直接照字面顯示）；
+ * "2026-10-18T16:30:00Z" 這類帶時區的時間 → 換成台灣日期 "2026 年 10 月 19 日"。
+ * 格式不對就回空字串（不顯示日期，也不顯示 Invalid Date）。
+ */
 export function formatArticleDate(value) {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof value === "string" ? value : "");
-    if (!match) return "";
-    return `${match[1]} 年 ${Number(match[2])} 月 ${Number(match[3])} 日`;
+    const text = typeof value === "string" ? value : "";
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    if (match) return `${match[1]} 年 ${Number(match[2])} 月 ${Number(match[3])} 日`;
+    if (!ISO_DATETIME.test(text)) return "";
+    const time = new Date(text);
+    if (Number.isNaN(time.getTime())) return "";
+    const parts = Object.fromEntries(TAIPEI_DATE_PARTS.formatToParts(time).map((p) => [p.type, p.value]));
+    return `${parts.year} 年 ${Number(parts.month)} 月 ${Number(parts.day)} 日`;
 }

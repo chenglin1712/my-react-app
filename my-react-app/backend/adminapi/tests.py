@@ -10,12 +10,15 @@ from django.test.utils import override_settings
 from django.utils import timezone
 
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from config.roles import ADMIN, ANALYST, EDITOR, OWNER, REVIEWER
 
 from .models import (
     Announcement, AnnouncementSyncStatus, AuditLog, ExamScheduleCrawlStatus, ExamScheduleOverride, PendingRevision,
 )
+
+_TAIPEI = ZoneInfo("Asia/Taipei")
 
 
 @contextmanager
@@ -1133,7 +1136,8 @@ class AnnouncementCrawlerSyncTest(TestCase):
         會因為已經是過去而被設成 None，永遠不會自動下架。這裡驗證
         end_date 是「今天」時，同步後 unpublish_at 不是 None，而是明天
         00:00（正確涵蓋今天整天），且此時公開列表仍然看得到。"""
-        today = timezone.localdate()
+        # 稽核 BE2b-09：tacp 的日期是台灣日期，「今天」與隔天 00:00 都以台灣時間算
+        today = timezone.localdate(timezone=_TAIPEI)
         self._mock_one_tacp_item(mock_get, item_id=33, end_date=today.isoformat())
         with _as_role(EDITOR) as headers:
             _post_json(self.client, '/adminapi/announcements/sync-crawler/', headers)
@@ -1142,7 +1146,7 @@ class AnnouncementCrawlerSyncTest(TestCase):
         self.assertIsNotNone(announcement.unpublish_at)
         self.assertGreater(announcement.unpublish_at, timezone.now())
         expected_next_day = timezone.make_aware(
-            datetime.combine(today + timedelta(days=1), datetime.min.time()),
+            datetime.combine(today + timedelta(days=1), datetime.min.time()), _TAIPEI,
         )
         self.assertEqual(announcement.unpublish_at, expected_next_day)
 
@@ -1154,14 +1158,15 @@ class AnnouncementCrawlerSyncTest(TestCase):
     def test_future_pure_date_end_date_unpublishes_at_start_of_following_day(self, mock_get):
         """end_date 是未來日期時，unpublish_at 應該是「隔天 00:00」，讓
         公告顯示到結束日當天結束，不是結束日一早就消失。"""
-        future_date = timezone.localdate() + timedelta(days=5)
+        future_date = timezone.localdate(timezone=_TAIPEI) + timedelta(days=5)
         self._mock_one_tacp_item(mock_get, item_id=34, end_date=future_date.isoformat())
         with _as_role(EDITOR) as headers:
             _post_json(self.client, '/adminapi/announcements/sync-crawler/', headers)
 
         announcement = Announcement.objects.get(external_id="tacp:34")
+        # 稽核 BE2b-09：隔天 00:00 是台灣時間（UTC 前一天 16:00），不是 UTC 午夜
         expected_next_day = timezone.make_aware(
-            datetime.combine(future_date + timedelta(days=1), datetime.min.time()),
+            datetime.combine(future_date + timedelta(days=1), datetime.min.time()), _TAIPEI,
         )
         self.assertEqual(announcement.unpublish_at, expected_next_day)
 

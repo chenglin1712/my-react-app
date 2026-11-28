@@ -247,14 +247,14 @@ def get_news_data(force_refresh=False):
     return data
 
 
-# 族語認證考試時程（取代首頁原本寫死在前端 dateReminder.jsx 的 examSchedule 假資料）。
+# 族語認證考試時程（取代首頁舊版寫死在前端的 examSchedule 假資料；該元件已於 FE2-16 刪除）。
 # 官網日程表本身就是一份乾淨的靜態 HTML table，每列是「期程名稱 + 可加入 Google
 # 行事曆的連結」，連結的 dates= 參數就是機讀的 YYYYMMDDTHHMMSS 起訖時間，不需要
 # 自己解析民國年中文日期文字，直接從這個參數取值最穩定。
 EXAM_SCHEDULE_CACHE_KEY = "crawler_exam_schedule_data"
 EXAM_SCHEDULE_CACHE_TTL = 900  # 15 分鐘，跟 news 一致
 
-# 官方日程表的期程名稱 -> 前端沿用的簡短 phase 代稱（對應 dateReminder.jsx 的 icon/連結判斷）
+# 官方日程表的期程名稱 -> 前端沿用的簡短 phase 代稱（供前端時程元件的 icon/連結判斷）
 EXAM_SCHEDULE_PHASE_MAP = {
     "報名日期": "報名",
     "准考證下載、寄發": "准考證",

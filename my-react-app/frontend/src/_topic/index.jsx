@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import RichTextRenderer from "../../components/_topic/RichTextRenderer";
-import { formatArticleDate } from "../../components/_topic/richText";
+import { formatArticleDate, hasDocContent } from "../../components/_topic/richText";
+import { safeImageUrl } from "../../components/_home/featuredTopicsContent";
 import { SITE_NAME } from "../routeMeta";
 import { useHeadingToc, TOC_MIN_ITEMS } from "../../hooks/useHeadingToc";
 import "../../static/css/_topic/index.css";
 
 // 本期專題文章頁：首頁專題卡片點進來看到的內容，不用登入。
-// 讀 /adminapi/public/featured-topics/<id>/；只有「已發布且有內文」的專題讀得到，其餘是 404。
+// 讀 /adminapi/public/featured-topics/<id>/；後端只看「已發布、沒被軟刪除」（featured_topic_views.py 的
+// public_featured_topic_detail），不檢查有沒有內文，其餘（草稿、待審、下架、刪除、不存在）一律 404。
+// 所以「已發布但內文是空的」專題讀得到，正文區要自己顯示籌備中說明（稽核 FE2-14）。
 const TopicPage = () => {
     const { id } = useParams();
     const [topic, setTopic] = useState(null);
@@ -80,7 +83,11 @@ const TopicPage = () => {
     }
 
     const date = formatArticleDate(topic.published_at);
-    const showImage = topic.image_url && !imageFailed;
+    // 稽核 FE2-17：頭圖與首頁專題卡片用同一支 safeImageUrl 過濾，不合格的網址就不輸出圖區
+    const imageUrl = safeImageUrl(topic.image_url);
+    const showImage = Boolean(imageUrl) && !imageFailed;
+    // 稽核 FE2-14：已發布但沒有可讀內容（沒有文字、圖片、影片）時，正文區不留白，說明內容還在準備
+    const hasBody = hasDocContent(topic.content);
 
     return (
         <div className="yy-page tpage-page">
@@ -100,7 +107,7 @@ const TopicPage = () => {
 
                 {showImage && (
                     <figure className="tpage-figure">
-                        <img src={topic.image_url} alt="" decoding="async" onError={() => setImageFailed(true)} />
+                        <img src={imageUrl} alt="" decoding="async" onError={() => setImageFailed(true)} />
                         {topic.image_caption && <figcaption>{topic.image_caption}</figcaption>}
                     </figure>
                 )}
@@ -112,7 +119,9 @@ const TopicPage = () => {
                     </nav>
                 )}
                 <div className="tpage-body" ref={bodyRef}>
-                    <RichTextRenderer doc={topic.content} />
+                    {hasBody
+                        ? <RichTextRenderer doc={topic.content} />
+                        : <p className="tpage-pending">內容籌備中，請稍後再來。</p>}
                 </div>
 
                 <footer className="tpage-foot">

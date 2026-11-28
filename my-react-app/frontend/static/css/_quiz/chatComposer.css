@@ -1,0 +1,25 @@
+/* 輸入列的字數提示（稽核 FE4-08）：絕對定位浮在輸入列上緣，不改動兩種輸入列原本的 flex 版面。 */
+.chat-composer-host {
+    position: relative;
+}
+
+.chat-composer-hint {
+    position: absolute;
+    right: 16px;
+    bottom: calc(100% + 2px);
+    padding: 0 6px;
+    border-radius: var(--yy-radius-control);
+    background: var(--yy-calm-surface);
+    color: var(--yy-calm-text-sub);
+    font-size: 0.875rem;
+    line-height: 1.5;
+}
+
+.chat-composer-hint[data-limit="true"] {
+    color: var(--yy-calm-danger);
+}
+
+/* 空的時候不留色塊，但元素本身要在，aria-live 才報得出之後出現的字 */
+.chat-composer-hint:empty {
+    padding: 0;
+}

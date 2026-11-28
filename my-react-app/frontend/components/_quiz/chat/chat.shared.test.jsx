@@ -92,8 +92,9 @@ describe('ChatComposer', () => {
     const wrap = input.parentElement;
     expect(wrap).toHaveClass('wrap');
     expect(input).toHaveClass('field');
+    // 稽核 FE4-08：輸入框與按鈕之間多了字數提示的兩個 SPAN（可見計數 aria-hidden、常駐的 role=status 公告區，平常都是空的）
     const labels = [...wrap.children].map((el) => el.textContent || el.tagName);
-    expect(labels).toEqual(['拍照', 'INPUT', '送出']);
+    expect(labels).toEqual(['拍照', 'INPUT', 'SPAN', 'SPAN', '送出']);
   });
 });
 

@@ -117,11 +117,15 @@
     display: inline-block;
 }
 
+/* 稽核 FE4-23：原本 left: 20% 加 translateX(-50%)、固定 240px，定位基準是只有按鈕寬的 .intro-container，
+   浮層有一大半落在按鈕左邊；手機版按鈕靠左時就被推出畫面左緣。
+   桌機「說明」按鈕在標題列最右邊，浮層右緣對齊按鈕往左展開；手機改左緣對齊（見下方 720px 斷點）。
+   寬度以視窗為上限，任何寬度都不會超出畫面。 */
 .intro-box {
     position: absolute;
     top: 100%;
-    left: 20%;
-    transform: translateX(-50%);
+    right: 0;
+    left: auto;
     background: var(--yy-calm-surface);
     color: var(--yy-calm-text);
     padding: 10px 14px;
@@ -129,7 +133,8 @@
     border-radius: var(--yy-radius-panel);
     z-index: calc(var(--yy-z-sticky) + 1);
     font-size: 0.875rem;
-    width: 240px;
+    width: min(240px, calc(100vw - 2rem));
+    max-width: calc(100vw - 2rem);
     white-space: normal;
     word-wrap: break-word;
 }
@@ -542,13 +547,30 @@ audio {
         min-width: 45%;
     }
 
+    /* 稽核 FE4-02：原本只把題目區改成 95% 寬，旁邊的「測驗導覽」仍並排，兩個 flex 子項一起縮，
+       375px 手機上題目只剩約一半寬。手機改單欄堆疊：題目區滿寬，測驗導覽排在題目下方（DOM 順序本來就在後面）、同樣滿寬。 */
+    .panel-container {
+        flex-direction: column;
+        gap: 16px;
+    }
+
     .panel-quiz-container {
-        width: 95%;
+        width: 100%;
         padding: 15px;
+    }
+
+    .panel-container > .box-container {
+        width: 100%;
     }
 
     .panel-header {
         display: block;
+    }
+
+    /* 稽核 FE4-23：手機版標題列改直排、「說明」按鈕靠左，浮層改成左緣對齊按鈕往右展開 */
+    .intro-box {
+        left: 0;
+        right: auto;
     }
 
     .question-container {

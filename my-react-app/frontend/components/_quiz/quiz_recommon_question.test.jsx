@@ -30,18 +30,23 @@ vi.mock('./quizResultAnalysis', () => ({
 
 // 五個真正的題型元件牽涉太多細節，換成一個簡化版：按下按鈕就回報固定的
 // 作答結果並直接 onConfirm，讓測試能推進到下一題／結束測驗。
+// fillRenders 記錄這個題型元件被渲染幾次（FE4-17：計時器不該讓題型元件每秒重渲染）。
+const fillRenders = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../_quiz_questions/sentenceFill', () => ({
-  default: ({ onSelect, onConfirm }) => (
-    <button
-      type="button"
-      onClick={() => {
-        onSelect({ result: true, question: 'q', answer: 'a', userAnswer: 'a', correctAnswer: 'a' });
-        onConfirm();
-      }}
-    >
-      作答
-    </button>
-  ),
+  default: ({ onSelect, onConfirm }) => {
+    fillRenders.count += 1;
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          onSelect({ result: true, question: 'q', answer: 'a', userAnswer: 'a', correctAnswer: 'a' });
+          onConfirm();
+        }}
+      >
+        作答
+      </button>
+    );
+  },
 }));
 vi.mock('../_quiz_questions/sentenceSpeak', () => ({ default: () => null }));
 vi.mock('../_quiz_questions/sentenceOrder', () => ({ default: () => null }));
@@ -205,6 +210,99 @@ describe('RecommendedQuizQuestion（FR-4b）', () => {
     expect(screen.getByText('第 2 / 2 題')).toBeInTheDocument();
   });
 
+  describe('FE4-17：計時不再每秒重渲染作答頁', () => {
+    // 只假造 setInterval／Date：RTL 的 findBy 靠 setTimeout 與 MutationObserver 仍可正常等待。
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      vi.setSystemTime(new Date('2026-11-27T00:00:00Z'));
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    test('時間經過時題型元件不重新渲染，交卷時仍記錄單題耗時與總時間', async () => {
+      apiPost.mockResolvedValueOnce(generateResponse([{ id: 'q1', type: 'sentence-fill', payload: {}, difficulty: 1, meta: {} }]));
+      apiPost.mockResolvedValueOnce({ user_model: {} });
+      render(<RecommendedQuizQuestion tribe="tayal" />);
+      await screen.findByRole('button', { name: '作答' });
+
+      const before = fillRenders.count;
+      act(() => { vi.advanceTimersByTime(65_000); });
+      expect(fillRenders.count).toBe(before);
+
+      fireEvent.click(screen.getByRole('button', { name: '作答' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '結束測驗' }));
+      });
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalled());
+      expect(apiPost.mock.calls[1][1].answer.time_spent).toBe(65);
+      const state = mockNavigate.mock.calls[0][1].state;
+      expect(state.totalTime).toBe('1:05');
+      expect(state.userAnswers[0].timeSpent).toBe(65);
+    });
+
+    test('換題後單題耗時重新起算，總時間持續累計', async () => {
+      apiPost.mockResolvedValueOnce(generateResponse([
+        { id: 'q1', type: 'sentence-fill', payload: {}, difficulty: 1, meta: {} },
+        { id: 'q2', type: 'sentence-fill', payload: {}, difficulty: 1, meta: {} },
+      ]));
+      apiPost.mockResolvedValue({ user_model: {} });
+      render(<RecommendedQuizQuestion tribe="tayal" />);
+      await screen.findByRole('button', { name: '作答' });
+
+      act(() => { vi.advanceTimersByTime(10_000); });
+      fireEvent.click(screen.getByRole('button', { name: '作答' }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下一題' })); });
+      await waitFor(() => expect(screen.getByText('第 2 / 2 題')).toBeInTheDocument());
+
+      act(() => { vi.advanceTimersByTime(3_000); });
+      fireEvent.click(screen.getByRole('button', { name: '作答' }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '結束測驗' })); });
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalled());
+
+      expect(apiPost.mock.calls[1][1].answer.time_spent).toBe(10);
+      expect(apiPost.mock.calls[2][1].answer.time_spent).toBe(3);
+      expect(mockNavigate.mock.calls[0][1].state.totalTime).toBe('0:13');
+    });
+  });
+
+  test('FE4-04：確認後焦點移到「下一題」，換題後移到新題目的題號', async () => {
+    apiPost.mockResolvedValueOnce(generateResponse([
+      { id: 'q1', type: 'sentence-fill', payload: {}, difficulty: 1, meta: {} },
+      { id: 'q2', type: 'sentence-fill', payload: {}, difficulty: 1, meta: {} },
+    ]));
+    apiPost.mockResolvedValueOnce({ user_model: {} });
+    render(<RecommendedQuizQuestion tribe="tayal" />);
+    const answer = await screen.findByRole('button', { name: '作答' });
+    answer.focus();
+
+    fireEvent.click(answer);
+    expect(screen.getByRole('button', { name: '下一題' })).toHaveFocus();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下一題' })); });
+    await waitFor(() => expect(screen.getByText('第 2 / 2 題')).toHaveFocus());
+  });
+
+  test('FE4-18：題目載入失敗時可以重新載入，重試會回到載入中再顯示題目', async () => {
+    apiPost.mockRejectedValueOnce(new Error('network down'));
+    render(<RecommendedQuizQuestion tribe="tayal" />);
+    expect(await screen.findByText('題目載入失敗，請稍後再試。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '返回測驗選單' })).toBeInTheDocument();
+
+    apiPost.mockResolvedValueOnce(generateResponse([{ id: 'q1', type: 'sentence-fill', payload: {}, difficulty: 1, meta: {} }]));
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }));
+    expect(screen.getByText(/題目載入中/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '作答' })).toBeInTheDocument();
+    expect(apiPost).toHaveBeenCalledTimes(2);
+  });
+
+  test('FE4-18：沒有題目時也能重新載入或返回測驗選單', async () => {
+    apiPost.mockResolvedValueOnce(generateResponse([]));
+    render(<RecommendedQuizQuestion tribe="tayal" />);
+    expect(await screen.findByText('目前沒有可用的題目，請稍後再試。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '返回測驗選單' }));
+    expect(mockNavigate).toHaveBeenCalledWith('..');
+    expect(screen.getByRole('button', { name: '重新載入' })).toBeInTheDocument();
+  });
+
   describe('詞素診斷（句子填空）', () => {
     async function answerOnly(question, submitResponse) {
       apiPost.mockResolvedValueOnce(generateResponse([question]));
@@ -320,6 +418,9 @@ describe('RecommendedQuizQuestion 的登入狀態', () => {
     expect(await screen.findByText('請先登入後再開始測驗。')).toBeInTheDocument();
     expect(screen.queryByText(/題目載入中/)).not.toBeInTheDocument();
     expect(apiPost).not.toHaveBeenCalled();
+    // FE4-18：未登入時重新載入也不會成功，只給返回測驗選單
+    expect(screen.queryByRole('button', { name: '重新載入' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '返回測驗選單' })).toBeInTheDocument();
   });
 
   test('登入狀態從確認中變成已登入：只出題一次，過程中不會出現「請先登入」', async () => {

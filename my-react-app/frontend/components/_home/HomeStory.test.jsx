@@ -75,6 +75,48 @@ describe('HomeStory 內容（對照首頁設計稿）', () => {
     expect(screen.getByRole('link', { name: '略過這一段 →' })).toHaveAttribute('href', '#x');
   });
 
+  test('FE2-13：小標是 h2、每一步標題是 h3（報讀器用標題導覽找得到這一段，也不跳級）', () => {
+    render(<HomeStory />);
+    expect(screen.getByRole('heading', { level: 2, name: '一個詞的旅程' })).toHaveClass('home-story__kicker');
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(STORY_STEPS.map((s) => s.title));
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+  });
+
+  test('FE2-13：略過連結的目標還沒出現時，改跳到本段結尾的錨點並把焦點移過去', () => {
+    const { container } = render(<HomeStory />);
+    const end = container.querySelector('.home-story__end');
+    expect(end).toHaveAttribute('tabindex', '-1');
+    // 錨點在敘事區段之後（不是裡面），跳過去就是下一段的開頭
+    expect(container.querySelector('.home-story').contains(end)).toBe(false);
+    expect(container.querySelector('.home-story').nextElementSibling).toBe(end);
+    end.scrollIntoView = vi.fn();
+    const link = screen.getByRole('link', { name: '略過這一段 →' });
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    act(() => { link.dispatchEvent(click); });
+    expect(click.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(end);
+    expect(end.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+  });
+
+  test('FE2-13：目標存在時照瀏覽器原本的錨點行為，不攔截；選擇器寫壞也不會丟錯', () => {
+    const target = document.createElement('div');
+    target.id = 'home-topics';
+    document.body.appendChild(target);
+    try {
+      render(<HomeStory />);
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+      act(() => { screen.getByRole('link', { name: '略過這一段 →' }).dispatchEvent(click); });
+      expect(click.defaultPrevented).toBe(false);
+    } finally {
+      target.remove();
+    }
+    const { container } = render(<HomeStory skipTo="#壞掉的[選擇器" />);
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    act(() => { container.querySelector('.home-story__skip').dispatchEvent(click); });
+    expect(click.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(container.querySelector('.home-story__end'));
+  });
+
   test('捲動到第三步：第三步展開、前三層圖樣都蓋上、大字換成「記住」', async () => {
     vi.useFakeTimers();
     const { container } = render(<HomeStory />);

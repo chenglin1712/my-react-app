@@ -32,6 +32,24 @@ describe('describeChatError', () => {
     expect(describeChatError(err(403, { code: 'ai_image_input_disabled' }), { image: true }).kind).toBe('image_off');
   });
 
+  // 稽核 FE4-08：400 要看是哪個欄位出錯，不能因為有附圖就怪圖片
+  test('a too-long message is reported as too long, with or without an image', () => {
+    const tooLong = err(400, { detail: '請求參數錯誤', errors: { message: ['Ensure this field has no more than 1000 characters.'] } });
+    expect(describeChatError(tooLong)).toMatchObject({ kind: 'too_long', retryable: false });
+    const withImage = describeChatError(tooLong, { image: true });
+    expect(withImage.kind).toBe('too_long');
+    expect(withImage.text).toContain('1000');
+    expect(withImage.text).not.toContain('圖片');
+  });
+
+  test('an image field error still says the image is unusable', () => {
+    expect(describeChatError(err(400, { errors: { image: { data: ['bad'] } } }), { image: true }).kind).toBe('image_rejected');
+  });
+
+  test('a 400 about some other field with an image attached does not blame the image', () => {
+    expect(describeChatError(err(400, { errors: { history: ['bad'] } }), { image: true }).kind).toBe('rejected');
+  });
+
   test('an array detail from a validation error is never shown as text', () => {
     expect(describeChatError(err(502, { detail: [{ msg: 'bad' }] })).text).toBe('AI 服務暫時無法回應，請稍後再試。');
   });

@@ -157,7 +157,6 @@ describe("等寬數字", () => {
     expect(theme).not.toMatch(/\[class\*=/);
     const owners = [
       ["_quiz/quiz_answerBox.css", ".box-timer"],
-      ["_home/dateReminder.css", ".countdown-box"],
       ["_game/pronunciation.css", ".pron-score-num"],
       ["_game/pronunciation.css", ".pron-result-score"],
       ["_game/pronunciation-community.css", ".pron-community-score"],

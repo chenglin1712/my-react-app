@@ -14,7 +14,10 @@ const { confirmMock } = vi.hoisted(() => ({ confirmMock: vi.fn() }));
 vi.mock('@components/ui/ConfirmDialog', () => ({ confirmAction: confirmMock }));
 
 const mockNavigate = vi.fn();
-vi.mock('react-router-dom', () => ({
+// 稽核 FE4-01：Panel 現在用 useUnsavedChangesGuard，它需要 react-router-dom 的 useBlocker 等匯出；
+// 其餘匯出沿用真的，只替換 useParams／useNavigate（沒有 data router，guard 只掛 beforeunload）。
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal()),
   useParams: () => ({ level: '1' }),
   useNavigate: () => mockNavigate,
 }));
@@ -181,6 +184,109 @@ describe('Panel + AnswerBox 提交流程整合（FR-4a：兩顆繳交按鈕必�
   });
 });
 
+describe('Panel 作答中離開的保護（稽核 FE4-01）', () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    uploadSituationDB.mockReset();
+    confirmMock.mockReset();
+    confirmMock.mockResolvedValue(true);
+    sessionStorage.clear();
+  });
+
+  const fireBeforeUnload = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  test('還沒有任何作答進度時，重新整理／關分頁不警告', () => {
+    useQuizPanelData.mockReturnValue(baseHookState({ userAnswers: [null], userStars: ['F'] }));
+    render(<Panel tribe="tayal" />);
+    expect(fireBeforeUnload()).toBe(false);
+  });
+
+  test('答過任一題後，重新整理／關分頁會觸發瀏覽器的離開確認', () => {
+    useQuizPanelData.mockReturnValue(baseHookState({ userAnswers: [1] }));
+    render(<Panel tribe="tayal" />);
+    expect(fireBeforeUnload()).toBe(true);
+  });
+
+  test('只標了星也算作答進度', () => {
+    useQuizPanelData.mockReturnValue(baseHookState({ userAnswers: [null], userStars: ['T'] }));
+    render(<Panel tribe="tayal" />);
+    expect(fireBeforeUnload()).toBe(true);
+  });
+
+  test('載入中（題目還沒能作答）不警告', () => {
+    useQuizPanelData.mockReturnValue(baseHookState({ isLoading: true, userAnswers: [1] }));
+    render(<Panel tribe="tayal" />);
+    expect(fireBeforeUnload()).toBe(false);
+  });
+
+  test('繳交後解除攔截，不會再跳離開確認', async () => {
+    useQuizPanelData.mockReturnValue(baseHookState({ userAnswers: [1] }));
+    uploadSituationDB.mockResolvedValueOnce('situation-1');
+    render(<Panel tribe="tayal" />);
+    expect(fireBeforeUnload()).toBe(true);
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: '繳交試卷' })[0]);
+    });
+
+    expect(mockNavigate).toHaveBeenCalledWith('/quiz/1/submit', expect.anything());
+    expect(fireBeforeUnload()).toBe(false);
+  });
+});
+
+describe('Panel 繳交時的暫存帶有族語、等級與時間（稽核 FE4-14）', () => {
+  test('quizFallback 記下 tribe、level 與 savedAt，成績單頁才能比對是不是這一份', async () => {
+    mockNavigate.mockReset();
+    confirmMock.mockResolvedValue(true);
+    useQuizPanelData.mockReturnValue(baseHookState({ userAnswers: [1] }));
+    uploadSituationDB.mockResolvedValueOnce('situation-1');
+    render(<Panel tribe="amis" />);
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: '繳交試卷' })[0]);
+    });
+
+    const saved = JSON.parse(sessionStorage.getItem('quizFallback'));
+    expect(saved).toMatchObject({ tribe: 'amis', level: '1' });
+    expect(typeof saved.savedAt).toBe('number');
+    expect(mockNavigate).toHaveBeenCalledWith('/quiz/amis/1/submit', expect.anything());
+  });
+});
+
+describe('作答頁 CSS 的手機版面（稽核 FE4-02、FE4-23）', () => {
+  const readCss = async () => {
+    const { readFileSync } = await import('node:fs');
+    // vitest 從專案根目錄執行
+    return readFileSync('frontend/static/css/_quiz/quiz_panel.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  };
+  const mobileBlock = (css) => css.match(/@media \(max-width: 720px\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  const ruleIn = (src, selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return src.match(new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  };
+
+  test('FE4-02：720px 以下題目區與測驗導覽改成單欄堆疊，兩者都滿寬', async () => {
+    const mobile = mobileBlock(await readCss());
+    expect(ruleIn(mobile, '.panel-container')).toMatch(/flex-direction:\s*column/);
+    expect(ruleIn(mobile, '.panel-quiz-container')).toMatch(/width:\s*100%/);
+    expect(ruleIn(mobile, '.panel-container > .box-container')).toMatch(/width:\s*100%/);
+  });
+
+  test('FE4-23：說明浮層不再用 left:20% 加 translateX(-50%)，寬度以視窗為上限；手機改左緣對齊', async () => {
+    const css = await readCss();
+    const box = ruleIn(css, '.intro-box');
+    expect(box).not.toMatch(/translateX\(-50%\)/);
+    expect(box).toMatch(/max-width:\s*calc\(100vw - 2rem\)/);
+    expect(box).toMatch(/width:\s*min\(240px,\s*calc\(100vw - 2rem\)\)/);
+    expect(box).toMatch(/right:\s*0/);
+    expect(ruleIn(mobileBlock(css), '.intro-box')).toMatch(/left:\s*0/);
+  });
+});
+
 describe('Panel 作答頁細節（E-6，P2-59）', () => {
   beforeEach(() => {
     mockNavigate.mockReset();
@@ -243,6 +349,19 @@ describe('Panel 專注模式只在題目可作答時啟用（審查補強：載�
     useQuizPanelData.mockReturnValue(baseHookState(overrides));
     render(<Panel tribe="tayal" />);
     expect(document.documentElement).not.toHaveAttribute('data-quiz-focus');
+  });
+
+  // 稽核 FE4-16：建立失敗時只顯示錯誤畫面，不渲染作答畫面、不觸發標題焦點
+  test('測驗建立失敗：不渲染作答畫面（沒有離開測驗鈕、題目、標題），只有錯誤與重試', () => {
+    const retry = vi.fn();
+    useQuizPanelData.mockReturnValue(baseHookState({ uploadFailed: true, retry }));
+    render(<Panel tribe="tayal" />);
+    expect(screen.getByText(/測驗建立失敗/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重新載入' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '離開測驗' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+    expect(document.documentElement).not.toHaveAttribute('data-quiz-focus');
+    expect(document.activeElement).toBe(document.body);
   });
 
   test('進入作答時焦點移到測驗標題（導覽收起後不讓焦點掉到 body）', () => {

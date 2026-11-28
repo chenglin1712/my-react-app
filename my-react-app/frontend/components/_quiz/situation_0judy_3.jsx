@@ -16,17 +16,19 @@ import {
 import ChartFigure from '../ui/ChartFigure';
 import '../../static/css/_quiz/situation_0judy_3.css';
 
+// 稽核 D1-05：圖表顏色取 --yy-data-*（色盲友善，淺深色各一組）與 --yy-calm-* token，不寫死 hex。
+// 圖例、圓餅切片的百分比與長條上的文字標籤都有文字，不靠顏色單獨傳達。
 const typeMap = {
-  trueFalse: { name: '是非', color: '#9E1B24' },
-  multipleChoice: { name: '選擇', color: '#8A6816' },
-  matching: { name: '配合', color: '#1F3A5C' },
-  fillInTheBlank: { name: '閱讀填空', color: '#4B6B3A' }
+  trueFalse: { name: '是非', color: 'var(--yy-data-1)' },
+  multipleChoice: { name: '選擇', color: 'var(--yy-data-2)' },
+  matching: { name: '配合', color: 'var(--yy-data-3)' },
+  fillInTheBlank: { name: '閱讀填空', color: 'var(--yy-data-4)' }
 };
 // typeMap 這 4 個 key 是外部後端流程寫入 questionTypeDistribution 時用的彙總
 // 格式，這個 repo 沒有那份程式碼，沒辦法確認未來會不會再多別的 key——保底
 // 用「其他題型」呈現，不要讓沒對應到的 key 讓整頁掛掉。
-// 顏色用深灰（白字對比約 6:1）；原本的淺灰 #B0B0B0 搭白色百分比文字只有 2.1:1（審查項 P2-101）
-const FALLBACK_TYPE = { name: '其他題型', color: '#6B5A47' };
+// 顏色用 --yy-calm-text-sub（灰），百分比文字用 --yy-data-on，兩種主題對比都 ≥ 4.5:1；原本的淺灰 #B0B0B0 搭白字只有 2.1:1（審查項 P2-101）
+const FALLBACK_TYPE = { name: '其他題型', color: 'var(--yy-calm-text-sub)' };
 
 const getPerformance = (score) => {
   if (score >= 80) return "良好";
@@ -77,10 +79,10 @@ const SituationDashboard = ({ data, typeRatio }) => {
 
   const getPerformanceColor = (performance) => {
     switch (performance) {
-      case '良好': return '#4B6B3A';
-      case '需加強': return '#8A6816';
-      case '不及格': return '#9E1B24';
-      default: return '#6B7280';
+      case '良好': return 'var(--yy-data-3)';
+      case '需加強': return 'var(--yy-data-5)';
+      case '不及格': return 'var(--yy-calm-danger)';
+      default: return 'var(--yy-calm-text-sub)';
     }
   };
 
@@ -93,7 +95,7 @@ const SituationDashboard = ({ data, typeRatio }) => {
     const y = cy + radius * Math.sin(-midAngle * RADIAN);
 
     return (
-      <text x={x} y={y} fill="white" textAnchor={x > cx ? 'start' : 'end'} dominantBaseline="central" className="pie-label">
+      <text x={x} y={y} fill="var(--yy-data-on)" textAnchor={x > cx ? 'start' : 'end'} dominantBaseline="central" className="pie-label">
         {`${(percent * 100).toFixed(0)}%`}
       </text>
     );
@@ -126,7 +128,7 @@ const SituationDashboard = ({ data, typeRatio }) => {
                   outerRadius={100}
                   innerRadius={40}
                   dataKey="value"
-                  stroke="#fff"
+                  stroke="var(--yy-calm-surface)"
                   strokeWidth={2}
                 >
                   {questionTypeData.map((entry, index) => (
@@ -173,21 +175,21 @@ const SituationDashboard = ({ data, typeRatio }) => {
                 data={performanceData}
                 margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#EFE1C4" />
-                <XAxis dataKey="type" axisLine={{ stroke: '#221812' }} tick={{ fontSize: 12 }} />
-                <YAxis yAxisId="left" axisLine={{ stroke: '#221812' }} tick={{ fontSize: 12 }} label={{ value: '正確率 (%)', angle: -90, position: 'insideLeft' }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--yy-calm-line)" strokeOpacity={0.3} />
+                <XAxis dataKey="type" axisLine={{ stroke: 'var(--yy-calm-text)' }} tick={{ fontSize: 12, fill: 'var(--yy-calm-text)' }} />
+                <YAxis yAxisId="left" axisLine={{ stroke: 'var(--yy-calm-text)' }} tick={{ fontSize: 12, fill: 'var(--yy-calm-text)' }} label={{ value: '正確率 (%)', angle: -90, position: 'insideLeft' }} />
                 <Tooltip content={<CustomTooltip />} />
                 <Legend
                   layout="horizontal"
                   payload={[
-                    { value: '平均正確率', type: 'line', color: '#221812' },
-                    { value: '良好', type: 'square', color: '#4B6B3A' },
-                    { value: '需加強', type: 'square', color: '#8A6816' },
-                    { value: '不及格', type: 'square', color: '#9E1B24' },
+                    { value: '平均正確率', type: 'line', color: 'var(--yy-calm-text)' },
+                    { value: '良好', type: 'square', color: 'var(--yy-data-3)' },
+                    { value: '需加強', type: 'square', color: 'var(--yy-data-5)' },
+                    { value: '不及格', type: 'square', color: 'var(--yy-calm-danger)' },
                   ]}
                   iconSize={16}
                   wrapperStyle={{ display: 'flex', width: '-webkit-fill-available', justifyContent: 'center' }}
-                  formatter={(value) => <span style={{ fontSize: 14, color: "#221812" }}>{value}</span>}
+                  formatter={(value) => <span style={{ fontSize: 14, color: "var(--yy-calm-text)" }}>{value}</span>}
                 />
 
                 <Bar
@@ -202,7 +204,7 @@ const SituationDashboard = ({ data, typeRatio }) => {
                   <LabelList
                     dataKey="correctRate"
                     content={({ x, y, width, value, index }) => (
-                      <text x={x + width / 2} y={y - 6} textAnchor="middle" fontSize={12} fontWeight={700} fill="#221812">
+                      <text x={x + width / 2} y={y - 6} textAnchor="middle" fontSize={12} fontWeight={700} fill="var(--yy-calm-text)">
                         {`${value}% ${performanceData[index]?.performance ?? ''}`}
                       </text>
                     )}
@@ -214,10 +216,10 @@ const SituationDashboard = ({ data, typeRatio }) => {
                   type="monotone"
                   dataKey="averageAccuracy"
                   name="平均正確率"
-                  stroke="#221812"
+                  stroke="var(--yy-calm-text)"
                   strokeWidth={3}
-                  dot={{ fill: 'white', strokeWidth: 2, r: 6 }}
-                  activeDot={{ r: 8, stroke: '#221812', strokeWidth: 2 }}
+                  dot={{ fill: 'var(--yy-calm-surface)', strokeWidth: 2, r: 6 }}
+                  activeDot={{ r: 8, stroke: 'var(--yy-calm-text)', strokeWidth: 2 }}
                 />
               </ComposedChart>
             </ResponsiveContainer>

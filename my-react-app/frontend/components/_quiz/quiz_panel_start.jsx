@@ -41,8 +41,12 @@ const Panel_Start = ({ tribe = "tayal" }) => {
                                 <span>預計時間：{level.estimatedTime}</span>
                             </div>
 
+                            {/* 稽核 FE4-19：四顆按鈕原本名稱都是「選擇」，報讀器的按鈕清單分不出是哪個等級。
+                                名稱包含可見文字「選擇」／「尚未開放」（符合「標籤含可見文字」），再補上等級與題型。 */}
                             <button
+                                type="button"
                                 className="level-card-btn"
+                                aria-label={level.disabled ? `${level.name}（${level.typeLabel}）尚未開放` : `選擇${level.name}（${level.typeLabel}）`}
                                 disabled={level.disabled}
                                 onClick={() => navigate(`${basePath}/${level.id}`)}
                             >

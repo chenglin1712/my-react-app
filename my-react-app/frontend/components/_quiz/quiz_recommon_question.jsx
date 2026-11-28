@@ -11,6 +11,8 @@ import { apiUrl } from "../../utils/apiUrls";
 import { confirmAction } from "@components/ui/ConfirmDialog";
 import { useQuizFocusMode } from "./useQuizFocusMode";
 
+const LOGIN_REQUIRED_MESSAGE = "請先登入後再開始測驗。";
+
 export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
   const { userData, loading: authLoading } = useAuth();
   const navigate = useNavigate();
@@ -41,9 +43,33 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
   const quizReady = !loading && !loadError && questionList.length > 0;
   useQuizFocusMode(quizReady);
 
-  // 計時
-  const [totalTime, setTotalTime] = useState(0);
-  const [questionTime, setQuestionTime] = useState(0);
+  // 計時（FE4-17）：只記開始時間，在 handleNext 用 Date.now() 相減。原本是兩個每秒
+  // setInterval 更新的 state，畫面上從不顯示，卻讓整個作答頁連同題型元件（含 dnd-kit
+  // 的例句排列）每秒重新渲染一次。放 ref 不會觸發渲染，計時的意義不變：
+  // 從題目可以作答起算，每換一題重新計算單題耗時。
+  const quizStartRef = useRef(null);
+  const questionStartRef = useRef(null);
+  const elapsedSeconds = (startRef) =>
+    startRef.current == null ? 0 : Math.floor((Date.now() - startRef.current) / 1000);
+
+  // 載入失敗時「重新載入」用（FE4-18）：改變這個值就會重跑下面的載入 effect。
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // 焦點管理（FE4-04）：題型元件按「確認」後，確認鈕會被結果文字取代而卸載，焦點會掉到 body；
+  // 改把焦點移到「下一題」鈕。換題後「下一題」鈕又變成 disabled，焦點移到新題目的題號。
+  const nextButtonRef = useRef(null);
+  const stepLabelRef = useRef(null);
+  const prevCurrentRef = useRef(current);
+
+  useEffect(() => {
+    if (checked) nextButtonRef.current?.focus();
+  }, [checked]);
+
+  useEffect(() => {
+    if (prevCurrentRef.current === current) return;
+    prevCurrentRef.current = current;
+    stepLabelRef.current?.focus();
+  }, [current]);
 
   useEffect(() => {
     let cancelled = false;
@@ -55,8 +81,8 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
     setChecked(false);
     setSelected(null);
     setUserAnswers([]);
-    setTotalTime(0);
-    setQuestionTime(0);
+    quizStartRef.current = null;
+    questionStartRef.current = null;
     setSaveWarning("");
     userModelRef.current = {};
     ruleFeedbackRef.current = [];
@@ -66,7 +92,7 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
       // 不能留在載入中（初始值是 true，提早 return 就永遠不會變），要明確告訴使用者。
       if (authLoading) return;
       if (!userData?.uid) {
-        setLoadError("請先登入後再開始測驗。");
+        setLoadError(LOGIN_REQUIRED_MESSAGE);
         setLoading(false);
         return;
       }
@@ -105,19 +131,16 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
 
     loadQuiz();
     return () => { cancelled = true; };
-  }, [userData?.uid, authLoading, tribe, focusRule]);
+  }, [userData?.uid, authLoading, tribe, focusRule, reloadKey]);
 
-  // 題目載入完成、且真的有題目可作答才開始計時——原本只看 loading，
-  // 載入失敗或題目為空時（loading 也會變 false）計時器仍會在錯誤畫面
-  // 背後繼續累加。
+  // 題目載入完成、且真的有題目可作答才開始計時——載入失敗或題目為空時不計時
+  // （沿用原本計時器的條件）。重新載入、換族語都會先讓 quizReady 變回 false，再變 true 時重新起算。
   useEffect(() => {
-    if (loading || loadError || questionList.length === 0) return;
-    const timer = setInterval(() => {
-      setTotalTime((t) => t + 1);
-      setQuestionTime((t) => t + 1);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [loading, loadError, questionList.length]);
+    if (!quizReady) return;
+    const now = Date.now();
+    quizStartRef.current = now;
+    questionStartRef.current = now;
+  }, [quizReady]);
 
   const formatTime = (seconds) => {
     const m = Math.floor(seconds / 60);
@@ -130,6 +153,9 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
     // 同一次作答送兩次 API。
     if (!selected || isAdvancing) return;
     setIsAdvancing(true);
+    // 在送出 API 之前就取時間：單題耗時不該把等待伺服器回應的時間算進去（與原本每秒累加的 state 一致）。
+    const questionTime = elapsedSeconds(questionStartRef);
+    const totalTime = elapsedSeconds(quizStartRef);
 
     try {
       // 使用各題型回傳的正確狀態
@@ -189,7 +215,7 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
         setCurrent(current + 1);
         setChecked(false);
         setSelected(null);
-        setQuestionTime(0); // 下一題時間歸零
+        questionStartRef.current = Date.now(); // 下一題時間從現在起算
       } else {
         // 測驗結束，把最新的學習模型寫回 Firestore，下次測驗才能接續進度
         let modelSaveFailed = false;
@@ -234,9 +260,22 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
   }
 
   if (loadError || questionList.length === 0) {
+    // FE4-18：原本只有一行文字，使用者只能自己重新整理或從側欄離開。比照基礎測驗與情境練習
+    // 提供「重新載入」；未登入時重新載入也不會成功，只給回到選單的出口。
+    const canRetry = loadError !== LOGIN_REQUIRED_MESSAGE;
     return (
       <div className="recommon-card" style={{ justifyContent: "center" }}>
         <p>{loadError || "目前沒有可用的題目，請稍後再試。"}</p>
+        <div className="d-flex flex-wrap justify-content-center gap-2 mt-3">
+          {canRetry && (
+            <button type="button" className="custom-btn" onClick={() => setReloadKey((k) => k + 1)}>
+              重新載入
+            </button>
+          )}
+          <button type="button" className="custom-btn" onClick={() => navigate("..")}>
+            返回測驗選單
+          </button>
+        </div>
       </div>
     );
   }
@@ -287,7 +326,7 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
         />
       </div>
 
-      <h6 className="recommon-step-label">
+      <h6 className="recommon-step-label" ref={stepLabelRef} tabIndex={-1}>
         第 {current + 1} / {questionList.length} 題
       </h6>
 
@@ -317,6 +356,8 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
       {/* 下一題按鈕 */}
       <div className="w-full flex justify-center mt-6" style={{ textAlign: "center" }}>
         <button
+          type="button"
+          ref={nextButtonRef}
           onClick={handleNext}
           className={`custom-btn mt-3 ${!checked || isAdvancing ? "opacity-50 cursor-not-allowed" : ""}`}
           disabled={!checked || isAdvancing}

@@ -74,6 +74,9 @@ describe('FeaturedTopics', () => {
     setTopics([]);
     const { unmount } = render(<FeaturedTopics />);
     expect(await screen.findByText('目前沒有專題')).toBeInTheDocument();
+    // 稽核 WP-11 驗證：FE2-02 後正式站 0 筆專題時整區隱藏，說明不能再說訪客看到示意卡
+    expect(screen.getByText(/目前首頁不會顯示「本期專題」區；新增並發布專題後才會出現/)).toBeInTheDocument();
+    expect(screen.queryByText(/示意卡/)).toBeNull();
     unmount();
     apiGet.mockReset();
     apiGet.mockRejectedValueOnce(new Error('伺服器錯誤'));

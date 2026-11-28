@@ -51,3 +51,12 @@ describe('ReviewQuestionDetail（回歸測試：原本只認得是非題/圖片�
     expect(container.querySelector('.icon-wrong')).not.toBeInTheDocument();
   });
 });
+
+describe('ReviewQuestionDetail 答對答錯結果文字（FE4-13）', () => {
+  test.each([[true, '答對'], [false, '答錯']])('isCorrect=%s 顯示「%s」且圖示 aria-hidden', (isCorrect, text) => {
+    const question = { idx: 0, item: { question_ab: 'a', question_ch: 'b' }, userAnswerNum: 1, correctAnswerNum: 1, isCorrect };
+    const { container } = render(<ReviewQuestionDetail questionType="true_false" question={question} onClose={vi.fn()} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(container.querySelector('.review-question-header svg')).toHaveAttribute('aria-hidden', 'true');
+  });
+});

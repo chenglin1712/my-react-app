@@ -2,11 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import ExternalLink from "../../components/ui/ExternalLink";
 import { mapAnnouncementToNewsItem } from "../../components/_home/announcementContent";
+import AnnouncementBody from "./AnnouncementBody";
 import "../../static/css/_home/news.css";
 import "../../static/css/_announcements/index.css";
 
-// 所有公告頁：不用登入。依發布時間由新到舊，可依分類篩選，一次載入 20 則，按「載入更多」再接著載。
+// 所有公告頁：不用登入。可依分類篩選，一次載入 20 則，按「載入更多」再接著載。
+// 排序沿用後端 public_announcement_list（稽核 FE2-15）：本站自建公告在前、置頂優先，轉載的外部消息在後，各自由新到舊。
+// 這是刻意的設計（後台自建一律優先），所以頁面說明照實寫，不寫「新的在前面」。
 const PAGE_SIZE = 20;
+
+// 共用的 mapping 不帶內文旗標；這頁另外記下 has_body，決定要不要給「展開內文」（稽核 FE2-01）
+const toPageItem = (raw) => ({ ...mapAnnouncementToNewsItem(raw), hasBody: raw.has_body === true });
 const CATEGORIES = [
     { value: "", label: "全部" },
     { value: "announcement", label: "公告" },
@@ -19,6 +25,9 @@ const AnnouncementsPage = () => {
     const [category, setCategory] = useState("");
     const [items, setItems] = useState([]);
     const [total, setTotal] = useState(0);
+    // 還有沒有下一頁、還剩幾則：以伺服器位置（consumedRef）與後端的 has_more／count 為準（稽核 FE2-05）
+    const [hasMore, setHasMore] = useState(false);
+    const [remaining, setRemaining] = useState(0);
     // loading：第一頁載入中（顯示骨架）；loadingMore：接續載入中（按鈕變成載入中）
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
@@ -44,14 +53,22 @@ const AnnouncementsPage = () => {
             .then((data) => {
                 if (requestId !== requestRef.current) return;
                 const raw = data.results ?? [];
-                const next = raw.map(mapAnnouncementToNewsItem);
+                const next = raw.map(toPageItem);
                 consumedRef.current = (append ? consumedRef.current : 0) + raw.length;
                 setItems((prev) => {
                     if (!append) return next;
                     const seen = new Set(prev.map((p) => p.id));
                     return [...prev, ...next.filter((n) => !seen.has(n.id))];
                 });
-                setTotal(typeof data.count === "number" ? data.count : offset + next.length);
+                const count = typeof data.count === "number" ? data.count : offset + next.length;
+                setTotal(count);
+                // 稽核 FE2-05：原本用「count − 畫面筆數」算剩幾則；翻頁期間有新公告插到最前面時，
+                // 重疊的那則被去重、畫面筆數永遠比 count 少 1，按鈕就永遠不消失。
+                // 改用伺服器已回傳的位置算剩餘；後端有給 has_more 就以它為準，這次一筆都沒回來也視為到底。
+                const left = Math.max(0, count - consumedRef.current);
+                const more = raw.length > 0 && (typeof data.has_more === "boolean" ? data.has_more : left > 0);
+                setHasMore(more);
+                setRemaining(more ? Math.max(1, left) : 0);
                 setError(false);
             })
             .catch((err) => {
@@ -71,6 +88,7 @@ const AnnouncementsPage = () => {
     useEffect(() => {
         loadingMoreRef.current = false;
         consumedRef.current = 0;
+        setHasMore(false);
         setLoading(true);
         setLoadingMore(false);
         setError(false);
@@ -87,7 +105,6 @@ const AnnouncementsPage = () => {
         fetchPage(consumedRef.current, true);
     };
 
-    const remaining = Math.max(0, total - items.length);
     const activeLabel = CATEGORIES.find((c) => c.value === category)?.label ?? "全部";
 
     return (
@@ -95,7 +112,7 @@ const AnnouncementsPage = () => {
             <header className="ann-head">
                 <Link className="ann-back" to="/">← 回首頁</Link>
                 <h1 className="ann-title">最新公告</h1>
-                <p className="ann-lede">平台公告、活動與考試消息，新的在前面。</p>
+                <p className="ann-lede">本站發布的消息在前（置頂的最優先），其後是轉載自外部網站的活動與考試消息，各自由新到舊。</p>
             </header>
 
             <div className="ann-filter" role="group" aria-label="公告分類">
@@ -142,6 +159,8 @@ const AnnouncementsPage = () => {
                                     </span>
                                     <h2 className="ann-item__title">{item.title}</h2>
                                 </ExternalLink>
+                                {/* 放在連結外面：按鈕不能包在 <a> 裡；有外部連結的公告照舊可點，有內文的另外可展開 */}
+                                {item.hasBody && <AnnouncementBody id={item.id} title={item.title} />}
                             </li>
                         ))}
                     </ul>
@@ -149,7 +168,7 @@ const AnnouncementsPage = () => {
                     {error && (
                         <p className="ann-inline-error" role="alert">載入更多失敗，請再試一次。</p>
                     )}
-                    {remaining > 0 && (
+                    {hasMore && (
                         <div className="ann-more">
                             <button type="button" className="ann-btn" onClick={loadMore} disabled={loadingMore}>
                                 {loadingMore ? "載入中…" : `載入更多（還有 ${remaining} 則）`}

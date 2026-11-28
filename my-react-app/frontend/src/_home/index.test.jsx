@@ -1,5 +1,5 @@
-import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import HomePage from './index';
 
@@ -27,12 +27,6 @@ vi.mock('../../components/_home/calendar', () => ({
       <button type="button" onClick={props.onRetry}>重新載入時程</button>
     </div>
   ),
-}));
-vi.mock('../../components/_home/dateReminder', () => ({
-  default: () => <div data-testid="datereminder-mock" />,
-}));
-vi.mock('../../components/_home/functionBtn', () => ({
-  default: (props) => <div data-testid="functionbtn-mock">{JSON.stringify(props)}</div>,
 }));
 
 function renderHome() {
@@ -421,7 +415,7 @@ describe('首頁 · 宣傳影片（S6-2，讀後台公開設定）', () => {
     caption_url: null, duration_seconds: 412, available: true,
   };
 
-  test('沒有啟用中的影片（null）、載入前、設定失敗：放示意卡（不是播放器，沒有可按的東西）', async () => {
+  test('開發環境：沒有啟用中的影片（null）、載入前、設定失敗：放示意卡（不是播放器，沒有可按的東西）', async () => {
     mockFetchOk([], { ...DEFAULT_CONFIG, promo_video: null });
     renderHome();
     expect(document.querySelector('.home-promo--placeholder')).not.toBeNull();
@@ -475,7 +469,7 @@ describe('首頁 · 第一屏（S6-4：影片、活動消息、族語認證時�
     expect(first.querySelector('[data-testid="calendar-mock"]')).not.toBeNull();
   });
 
-  test('沒有影片：左欄放示意卡加大標題與說明，三欄 5:4:3', async () => {
+  test('開發環境沒有影片：左欄放示意卡加大標題與說明，三欄 5:4:3', async () => {
     mockFetchOk([], DEFAULT_CONFIG);
     renderHome();
     await screen.findByTestId('news-mock');
@@ -484,7 +478,7 @@ describe('首頁 · 第一屏（S6-4：影片、活動消息、族語認證時�
     expect(document.querySelector('.home-first__lead .home-intro__lede')).toHaveTextContent('用查詞、聽發音和故事，把族語帶回日常。');
   });
 
-  test('標語關閉：左欄仍有示意卡，三欄不變', async () => {
+  test('開發環境標語關閉：左欄仍有示意卡，三欄不變', async () => {
     mockFetchOk([], { ...DEFAULT_CONFIG, show_tagline: false });
     renderHome();
     await screen.findByTestId('news-mock');
@@ -548,7 +542,7 @@ describe('首頁 · 本期專題（S7-1）', () => {
     expect(document.querySelector('.home-first').compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  test('0 筆：放三張示意卡（沒有連結），不是空白', async () => {
+  test('開發環境 0 筆：放三張示意卡（沒有連結），看版面用', async () => {
     mockFetchOk([], DEFAULT_CONFIG, []);
     renderHome();
     expect(await screen.findByRole('heading', { level: 2, name: '本期專題' })).toBeInTheDocument();
@@ -566,7 +560,7 @@ describe('首頁 · 本期專題（S7-1）', () => {
     expect(document.querySelector('.topics-section')).toBeNull();
   });
 
-  test('專題端點失敗：退回示意卡，設定與公告照常', async () => {
+  test('開發環境專題端點失敗：退回示意卡，設定與公告照常', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.stubGlobal('fetch', vi.fn((url) => {
       if (url.includes('/adminapi/public/featured-topics/')) return Promise.resolve({ ok: false, status: 500 });
@@ -688,5 +682,178 @@ describe('首頁 · 捲動敘事「一個詞的旅程」（後台可設定）', 
     renderHome();
     await waitFor(() => expect(screen.getByTestId('calendar-mock')).toBeInTheDocument());
     expect(screen.queryByRole('region', { name: '一個詞的旅程' })).toBeNull();
+  });
+});
+
+// 稽核 FE2-09：首頁只顯示最多 4 則，請求就只取 4 則
+describe('首頁 · 公告請求只取首頁要顯示的則數（稽核 FE2-09）', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('公告請求帶 limit=4，不用後端預設的 20 則', async () => {
+    mockFetchOk([announcementItem]);
+    renderHome();
+    await screen.findByTestId('news-mock');
+    const urls = globalThis.fetch.mock.calls.map(([u]) => u).filter((u) => u.includes('/adminapi/public/announcements/'));
+    expect(urls).toEqual(['/adminapi/public/announcements/?limit=4']);
+  });
+});
+
+// 稽核 FE2-02：正式站（import.meta.env.DEV 為 false）給訪客看的首頁不放示意內容
+describe('首頁 · 正式站沒有影片或專題時不顯示示意內容（稽核 FE2-02）', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.stubEnv('DEV', false);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const HERO = {
+    hero_image_url: 'https://res.cloudinary.com/demo/hero.jpg',
+    hero_link_url: '/announcements',
+    hero_title_override: '本月主打',
+  };
+  const cols = () => document.querySelector('.home-first')?.style.getPropertyValue('--home-first-cols');
+  const noDemoText = () => {
+    expect(document.body.textContent).not.toMatch(/示意/);
+    expect(document.body.textContent).not.toMatch(/這裡之後放正式影片/);
+  };
+
+  test('影片空、沒有主打圖：不放示意卡；左欄只留標語大標題與說明，第一屏仍是三欄', async () => {
+    mockFetchOk([], { ...DEFAULT_CONFIG, promo_video: null });
+    renderHome();
+    await screen.findByTestId('news-mock');
+    await waitFor(() => expect(document.querySelector('.home-promo--pending')).toBeNull());
+    expect(document.querySelector('.home-promo')).toBeNull();
+    expect(document.querySelector('.home-first__lead .home-intro__title')).toHaveTextContent('讓語言回家');
+    expect(cols()).toBe('minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr)');
+    noDemoText();
+  });
+
+  test('設定還沒回來：左欄先留一個沒有文字的空框（aria-hidden），回來沒有影片就收掉', async () => {
+    let resolveConfig;
+    vi.stubGlobal('fetch', vi.fn((url) => {
+      if (url.includes('/adminapi/public/homepage-config/')) {
+        return new Promise((resolve) => { resolveConfig = resolve; });
+      }
+      if (url.includes('/adminapi/public/announcements/')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [] }) });
+      if (url.includes('/adminapi/public/featured-topics/')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [] }) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(EXAM_SCHEDULE) });
+    }));
+    renderHome();
+    const pending = document.querySelector('.home-first__lead .home-promo--pending');
+    expect(pending).not.toBeNull();
+    expect(pending).toHaveAttribute('aria-hidden', 'true');
+    expect(pending.textContent).toBe('');
+    noDemoText();
+    await act(async () => {
+      resolveConfig({ ok: true, json: () => Promise.resolve({ ...DEFAULT_CONFIG, promo_video: null }) });
+    });
+    await waitFor(() => expect(document.querySelector('.home-promo--pending')).toBeNull());
+  });
+
+  test('影片空但後台設了主打圖：左欄改顯示主打圖卡（圖片、標題、站內連結），三欄不變', async () => {
+    mockFetchOk([], { ...DEFAULT_CONFIG, ...HERO, promo_video: null });
+    renderHome();
+    const card = await screen.findByRole('region', { name: '主打' });
+    expect(card.closest('.home-first__lead')).not.toBeNull();
+    expect(card.querySelector('img')).toHaveAttribute('src', HERO.hero_image_url);
+    expect(within(card).getByRole('heading', { level: 2, name: '本月主打' })).toBeInTheDocument();
+    expect(within(card).getByRole('link')).toHaveAttribute('href', '/announcements');
+    expect(cols()).toBe('minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr)');
+    noDemoText();
+  });
+
+  test('主打圖的連結不安全（/\\evil.com、javascript:）：圖卡照樣顯示，但不是連結', async () => {
+    for (const bad of ['/\\evil.com', 'javascript:alert(1)']) {
+      mockFetchOk([], { ...DEFAULT_CONFIG, ...HERO, hero_link_url: bad, promo_video: null });
+      const view = renderHome();
+      const card = await screen.findByRole('region', { name: '主打' });
+      expect(within(card).queryByRole('link'), bad).toBeNull();
+      view.unmount();
+    }
+  });
+
+  test('主打圖是外部 https 連結：另開分頁並帶 noopener noreferrer', async () => {
+    mockFetchOk([], { ...DEFAULT_CONFIG, ...HERO, hero_link_url: 'https://example.org/x', promo_video: null });
+    renderHome();
+    const card = await screen.findByRole('region', { name: '主打' });
+    const link = within(card).getByRole('link');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  test('主打圖網址不合格（javascript:）：當作沒有主打圖', async () => {
+    mockFetchOk([], { ...DEFAULT_CONFIG, ...HERO, hero_image_url: 'javascript:alert(1)', promo_video: null });
+    renderHome();
+    await screen.findByTestId('news-mock');
+    await waitFor(() => expect(document.querySelector('.home-promo--pending')).toBeNull());
+    expect(screen.queryByRole('region', { name: '主打' })).toBeNull();
+  });
+
+  test('主打圖載入失敗：圖卡收掉，左欄退回只有標語，不留破圖', async () => {
+    mockFetchOk([], { ...DEFAULT_CONFIG, ...HERO, promo_video: null });
+    renderHome();
+    const card = await screen.findByRole('region', { name: '主打' });
+    fireEvent.error(card.querySelector('img'));
+    expect(screen.queryByRole('region', { name: '主打' })).toBeNull();
+    expect(document.querySelector('.home-first__lead .home-intro__title')).toHaveTextContent('讓語言回家');
+  });
+
+  test('有影片時以影片為主，不顯示主打圖卡', async () => {
+    const PROMO = {
+      id: 3, title: '認識原語', description: '', transcript: '',
+      video_url: '/media/homepage/video/a.mp4', cover_url: '/media/homepage/cover/a.webp',
+      caption_url: null, duration_seconds: 412, available: true,
+    };
+    mockFetchOk([], { ...DEFAULT_CONFIG, ...HERO, promo_video: PROMO });
+    renderHome();
+    expect(await screen.findByRole('region', { name: '宣傳影片' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '主打' })).toBeNull();
+  });
+
+  test('影片空、沒有主打圖、標語也關掉：左欄整欄不佔位，消息與時程兩欄佔滿（4:3），不留空白欄', async () => {
+    mockFetchOk([], { ...DEFAULT_CONFIG, show_tagline: false, promo_video: null });
+    renderHome();
+    await screen.findByTestId('news-mock');
+    await waitFor(() => expect(cols()).toBe('minmax(0, 4fr) minmax(0, 3fr)'));
+    expect(document.querySelector('.home-first__lead')).toBeNull();
+    expect(screen.getByTestId('calendar-mock')).toBeInTheDocument();
+  });
+
+  test('專題 0 筆：整區隱藏（沒有「本期專題」標題、沒有示意卡），略過敘事的落點 #home-topics 仍在', async () => {
+    mockFetchOk([], DEFAULT_CONFIG, []);
+    renderHome();
+    await screen.findByTestId('news-mock');
+    await waitFor(() => expect(globalThis.fetch.mock.calls.some(([u]) => u.includes('/featured-topics/'))).toBe(true));
+    await act(async () => {});
+    expect(screen.queryByRole('heading', { name: '本期專題' })).toBeNull();
+    expect(document.querySelector('.topics-section')).toBeNull();
+    expect(document.getElementById('home-topics')).not.toBeNull();
+    noDemoText();
+  });
+
+  test('專題載入失敗：整區隱藏，設定與公告照常', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn((url) => {
+      if (url.includes('/adminapi/public/featured-topics/')) return Promise.resolve({ ok: false, status: 500 });
+      if (url.includes('/adminapi/public/announcements/')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [] }) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(DEFAULT_CONFIG) });
+    }));
+    renderHome();
+    await screen.findByTestId('news-mock');
+    await waitFor(() => expect(console.error).toHaveBeenCalledWith('載入本期專題失敗：', expect.anything()));
+    expect(screen.queryByRole('heading', { name: '本期專題' })).toBeNull();
+    expect(screen.getByTestId('calendar-mock')).toBeInTheDocument();
+    noDemoText();
+  });
+
+  test('有已發布的專題：正式站照常顯示真的專題', async () => {
+    mockFetchOk([], DEFAULT_CONFIG, [{ id: 1, title: '專題1', summary: '摘要1', image_url: '', category_label: '文化' }]);
+    renderHome();
+    expect(await screen.findByRole('heading', { level: 2, name: '本期專題' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '專題1' })).toHaveAttribute('href', '/topics/1');
   });
 });

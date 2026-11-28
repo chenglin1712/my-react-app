@@ -18,10 +18,17 @@ export default function ReviewQuestionDetail({ questionType, question, onClose }
         <div className="review-question-card">
           <div className="review-question-header">
             <h4>題目{question.idx + 1}</h4>
+            {/* FE4-13：圖示只靠形狀與顏色，報讀器念不出結果；圖示 aria-hidden，另加隱藏文字 */}
             {question.isCorrect === true ? (
-              <CheckCircle className="icon-correct" size={26} />
+              <>
+                <CheckCircle className="icon-correct" size={26} aria-hidden="true" />
+                <span className="review-sr-only">答對</span>
+              </>
             ) : question.isCorrect === false ? (
-              <XCircle className="icon-wrong" size={26} />
+              <>
+                <XCircle className="icon-wrong" size={26} aria-hidden="true" />
+                <span className="review-sr-only">答錯</span>
+              </>
             ) : null}
           </div>
 

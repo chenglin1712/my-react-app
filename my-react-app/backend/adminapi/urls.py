@@ -42,6 +42,7 @@ urlpatterns = [
     path('announcements/sync-crawler/', views.announcement_sync_crawler),
     path('audit-log/', views.audit_log_list),
     path('public/announcements/', views.public_announcement_list),
+    path('public/announcements/<int:pk>/', views.public_announcement_detail),
     path('public/csp-report/', csp_report_views.csp_report),
     path('exam-schedule/', exam_schedule_admin_views.exam_schedule_admin),
     path('exam-schedule/overrides/<str:phase>/', exam_schedule_admin_views.exam_schedule_override_detail),

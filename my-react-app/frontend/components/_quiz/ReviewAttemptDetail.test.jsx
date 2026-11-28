@@ -42,3 +42,17 @@ describe('ReviewAttemptDetail（回歸測試：原本詳情標題顯示題目建
     expect(onViewQuestion).toHaveBeenCalledWith(0);
   });
 });
+
+describe('ReviewAttemptDetail 答對答錯結果文字（FE4-13）', () => {
+  test('答對與答錯都有報讀器可讀的文字，圖示 aria-hidden', () => {
+    const reviewQuestions = [
+      { idx: 0, item: { question_ab: 'a' }, isCorrect: true },
+      { idx: 1, item: { question_ab: 'b' }, isCorrect: false },
+      { idx: 2, item: { question_ab: 'c' }, isCorrect: null },
+    ];
+    const { container } = render(<ReviewAttemptDetail quiz={{ title: 'x', answeredAt: makeTimestamp('2026-01-01') }} reviewQuestions={reviewQuestions} onBack={vi.fn()} onViewQuestion={vi.fn()} />);
+    expect(screen.getAllByText('答對')).toHaveLength(1);
+    expect(screen.getAllByText('答錯')).toHaveLength(1);
+    container.querySelectorAll('svg').forEach((svg) => expect(svg).toHaveAttribute('aria-hidden', 'true'));
+  });
+});

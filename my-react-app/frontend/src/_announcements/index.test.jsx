@@ -1,19 +1,27 @@
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import AnnouncementsPage from './index';
 
+// 列表端點不帶內文與 tribes，只有 has_body（稽核 FE2-09）
 const item = (id, over = {}) => ({
-  id, title: `公告${id}`, body: '', category: 'announcement', tribes: [], cover_image_url: '',
+  id, title: `公告${id}`, category: 'announcement', cover_image_url: '',
   link_url: '', is_pinned: false, publish_at: '2026-10-01T00:00:00Z', display_date_text: `2026/10/${String(id).padStart(2, '0')}`,
-  source_tag: '', ...over,
+  source_tag: '', has_body: false, ...over,
 });
 
-// 假的公開端點：依 category、limit、offset 切片，count 是符合條件的總數
-function stubApi(all) {
+// 假的公開端點：依 category、limit、offset 切片，count 是符合條件的總數；
+// /announcements/<id>/ 是單則端點，回 bodies[id]
+function stubApi(all, bodies = {}) {
   const calls = [];
   vi.stubGlobal('fetch', vi.fn((url) => {
     calls.push(url);
+    const detail = /\/public\/announcements\/(\d+)\/$/.exec(url);
+    if (detail) {
+      const id = Number(detail[1]);
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ ...item(id), has_body: true, body: bodies[id] ?? '' }) });
+    }
     const params = new URL(url, 'http://x').searchParams;
     const category = params.get('category');
     const limit = Number(params.get('limit'));
@@ -182,5 +190,154 @@ describe('所有公告頁', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByRole('heading', { name: '舊的全部' })).toBeNull();
     expect(screen.getByRole('heading', { name: '新的考試' })).toBeInTheDocument();
+  });
+
+  // 稽核 FE2-15：排序是刻意的「本站自建在前、置頂優先」，說明文字要照實寫
+  test('頁面說明與實際排序一致，不寫「新的在前面」', async () => {
+    stubApi([item(1)]);
+    renderPage();
+    await screen.findByRole('heading', { name: '公告1' });
+    expect(screen.getByText(/本站發布的消息在前（置頂的最優先）/)).toBeInTheDocument();
+    expect(screen.queryByText(/新的在前面/)).toBeNull();
+  });
+});
+
+describe('載入更多的剩餘筆數（稽核 FE2-05）', () => {
+  // 原本 21 則（id 2..22）；看完第一頁後最前面插進一則新公告（id 1），伺服器變成 22 則。
+  // 第二頁 offset=20 回 [21, 22]：21 跟第一頁重複被濾掉，畫面 21 則、count 22。
+  function stubInsertDuringPaging({ withHasMore }) {
+    vi.stubGlobal('fetch', vi.fn((url) => {
+      const offset = Number(new URL(url, 'http://x').searchParams.get('offset'));
+      const body = offset === 0
+        ? { count: 21, results: Array.from({ length: 20 }, (_, i) => item(i + 2)) }
+        : { count: 22, results: [item(21), item(22)] };
+      if (withHasMore) body.has_more = offset === 0;
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+    }));
+  }
+
+  test.each([[true], [false]])('翻頁期間插入新公告，載完後按鈕消失（後端有給 has_more：%s）', async (withHasMore) => {
+    stubInsertDuringPaging({ withHasMore });
+    renderPage();
+    await screen.findByRole('heading', { name: '公告2' });
+    fireEvent.click(screen.getByRole('button', { name: '載入更多（還有 1 則）' }));
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(21));
+    expect(screen.queryByRole('button', { name: /載入更多/ })).toBeNull();
+  });
+
+  test('後端說 has_more=false 就不顯示按鈕，即使 count 比畫面多', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      ok: true, json: () => Promise.resolve({ count: 30, has_more: false, results: [item(1)] }),
+    })));
+    renderPage();
+    await screen.findByRole('heading', { name: '公告1' });
+    expect(screen.queryByRole('button', { name: /載入更多/ })).toBeNull();
+  });
+
+  test('接續載入一筆都沒回來就視為到底（舊後端沒有 has_more）', async () => {
+    vi.stubGlobal('fetch', vi.fn((url) => {
+      const offset = Number(new URL(url, 'http://x').searchParams.get('offset'));
+      const results = offset === 0 ? Array.from({ length: 20 }, (_, i) => item(i + 1)) : [];
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ count: 25, results }) });
+    }));
+    renderPage();
+    await screen.findByRole('heading', { name: '公告1' });
+    fireEvent.click(screen.getByRole('button', { name: '載入更多（還有 5 則）' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /載入更多/ })).toBeNull());
+    expect(screen.getAllByRole('listitem')).toHaveLength(20);
+  });
+});
+
+describe('公告內文（稽核 FE2-01）', () => {
+  test('有內文的公告可以展開閱讀：第一次展開才抓單則端點，換行保留，收合再展開不重抓', async () => {
+    const calls = stubApi([item(1, { has_body: true })], { 1: '第一行\n第二行' });
+    renderPage();
+    const toggle = await screen.findByRole('button', { name: /展開內文/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(calls.some((u) => u.endsWith('/public/announcements/1/'))).toBe(false);
+
+    fireEvent.click(toggle);
+    const text = await screen.findByText((_, el) => el?.classList?.contains('ann-body__text'));
+    expect(text.textContent).toBe('第一行\n第二行');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveTextContent('收合內文');
+    expect(document.getElementById(toggle.getAttribute('aria-controls'))).toContainElement(text);
+
+    fireEvent.click(toggle);
+    expect(document.getElementById(toggle.getAttribute('aria-controls'))).not.toBeVisible();
+    fireEvent.click(toggle);
+    expect(calls.filter((u) => u.endsWith('/public/announcements/1/'))).toHaveLength(1);
+  });
+
+  test('內文當純文字顯示，不會被當成 HTML', async () => {
+    stubApi([item(1, { has_body: true })], { 1: '<img src=x onerror="alert(1)"><script>alert(1)</script>' });
+    const { container } = renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /展開內文/ }));
+    expect(await screen.findByText('<img src=x onerror="alert(1)"><script>alert(1)</script>')).toBeInTheDocument();
+    expect(container.querySelector('.ann-body img, .ann-body script')).toBeNull();
+  });
+
+  test('沒有內文的公告沒有展開按鈕；有外部連結又有內文的，連結照舊、另外可展開', async () => {
+    stubApi([item(1), item(2, { has_body: true, link_url: 'https://example.org/a' })], { 2: '說明' });
+    renderPage();
+    await screen.findByRole('heading', { name: '公告1' });
+    expect(screen.getAllByRole('button', { name: /展開內文/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /展開內文/ })).toHaveAccessibleName('展開內文：公告2');
+    expect(screen.getByRole('link', { name: /公告2/ })).toHaveAttribute('href', 'https://example.org/a');
+    fireEvent.click(screen.getByRole('button', { name: /展開內文/ }));
+    expect(await screen.findByText('說明')).toBeInTheDocument();
+  });
+
+  test('內文載入失敗：顯示錯誤，按「再試一次」重抓並顯示', async () => {
+    let fail = true;
+    vi.stubGlobal('fetch', vi.fn((url) => {
+      if (/\/announcements\/1\/$/.test(url)) {
+        return fail
+          ? Promise.resolve({ ok: false, status: 500 })
+          : Promise.resolve({ ok: true, json: () => Promise.resolve({ ...item(1), body: '補上的內文' }) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ count: 1, has_more: false, results: [item(1, { has_body: true })] }) });
+    }));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /展開內文/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('內文載入失敗');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: '再試一次' }));
+    expect(await screen.findByText('補上的內文')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  // 稽核 WP-11 驗證：main.jsx 有 <StrictMode>，開發環境會掛載→卸載→再掛載；
+  // aliveRef 沒設回 true 時，內文永遠停在「載入中…」
+  test('StrictMode 下展開內文：再掛載後請求結果仍會顯示', async () => {
+    stubApi([item(1, { has_body: true })], { 1: '嚴格模式內文' });
+    render(<StrictMode><MemoryRouter><AnnouncementsPage /></MemoryRouter></StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: /展開內文/ }));
+    expect(await screen.findByText('嚴格模式內文')).toBeInTheDocument();
+    expect(screen.queryByText('內文載入中…')).toBeNull();
+  });
+
+  test('內文請求在元件卸載後才回來：不寫 state、不出現警告', async () => {
+    let resolveBody;
+    vi.stubGlobal('fetch', vi.fn((url) => {
+      if (/\/announcements\/1\/$/.test(url)) {
+        return new Promise((resolve) => { resolveBody = () => resolve({ ok: true, json: () => Promise.resolve({ ...item(1), body: '太晚了' }) }); });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ count: 1, has_more: false, results: [item(1, { has_body: true })] }) });
+    }));
+    const { unmount } = renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /展開內文/ }));
+    expect(await screen.findByText('內文載入中…')).toBeInTheDocument();
+    unmount();
+    resolveBody();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  test('單則端點回空內文：顯示「這則公告沒有內文。」', async () => {
+    stubApi([item(1, { has_body: true })], { 1: '   ' });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /展開內文/ }));
+    expect(await screen.findByText('這則公告沒有內文。')).toBeInTheDocument();
   });
 });

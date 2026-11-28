@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import HomePromoVideo from './PromoVideo';
-import { formatClock, pickPromoVideo, safeMediaUrl } from './promoVideoContent';
+import { formatClock, pickPromoVideo, prefersDataSaving, safeMediaUrl } from './promoVideoContent';
 import promoSource from './PromoVideo.jsx?raw';
 
 const RAW = {
@@ -215,6 +215,114 @@ describe('減少動態', () => {
   });
 });
 
+// 稽核 FE2-06：影片最多 150MB，第一屏不能一進來就整支下載；省流量情境不自動播放
+describe('流量（稽核 FE2-06）', () => {
+  const setConnection = (value) => {
+    Object.defineProperty(navigator, 'connection', { configurable: true, value });
+  };
+  afterEach(() => {
+    delete navigator.connection;
+  });
+
+  test('自動播放時只先抓中繼資料（preload="metadata"），而且是靜音', () => {
+    const { container } = renderVideo();
+    setView(true);
+    const video = getVideo(container);
+    expect(video).toHaveAttribute('preload', 'metadata');
+    expect(video.muted).toBe(true);
+  });
+
+  test.each([
+    ['省流量模式（saveData）', () => setConnection({ saveData: true, effectiveType: '4g' })],
+    ['2G 連線', () => setConnection({ saveData: false, effectiveType: '2g' })],
+    ['slow-2g 連線', () => setConnection({ effectiveType: 'slow-2g' })],
+    ['3G 連線', () => setConnection({ effectiveType: '3g' })],
+    ['系統偏好減少資料用量（prefers-reduced-data）', () => {
+      window.matchMedia = vi.fn().mockImplementation((query) => ({
+        matches: query.includes('prefers-reduced-data'), media: query, addEventListener: () => {}, removeEventListener: () => {},
+      }));
+    }],
+  ])('%s：進入畫面也不載入、不自動播放，只有封面與播放鈕', (_label, arrange) => {
+    arrange();
+    const { container } = renderVideo();
+    setView(true);
+    expect(getVideo(container)).toBeNull();
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    expect(container.querySelector('.home-promo__cover')).toHaveAttribute('src', RAW.cover_url);
+    expect(screen.getByRole('button', { name: '播放宣傳影片' })).toBeInTheDocument();
+  });
+
+  test('省流量時按播放鈕才載入並播放（使用者主動操作，帶聲音）', () => {
+    setConnection({ saveData: true });
+    const { container } = renderVideo();
+    setView(true);
+    fireEvent.click(screen.getByRole('button', { name: '播放宣傳影片' }));
+    const video = getVideo(container);
+    expect(video).not.toBeNull();
+    expect(video).toHaveAttribute('preload', 'metadata');
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+    expect(video.muted).toBe(false);
+  });
+
+  test('4G 且沒有開省流量：照常靜音自動播放', () => {
+    setConnection({ saveData: false, effectiveType: '4g' });
+    const { container } = renderVideo();
+    setView(true);
+    expect(getVideo(container)).not.toBeNull();
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+  });
+
+  test('prefersDataSaving：不支援這些 API 時當作不用省流量', () => {
+    expect(prefersDataSaving({}, {})).toBe(false);
+    expect(prefersDataSaving(undefined, undefined)).toBe(false);
+    expect(prefersDataSaving({ connection: { effectiveType: '4g' } }, { matchMedia: () => { throw new Error('x'); } })).toBe(false);
+    expect(prefersDataSaving({ connection: { saveData: true } }, {})).toBe(true);
+  });
+});
+
+// 稽核 FE2-12：使用者開過聲音，捲離（自動暫停）再捲回時不得在沒操作下突然出聲
+describe('捲離再捲回的聲音（稽核 FE2-12）', () => {
+  test('開了聲音後捲離再捲回：自動恢復播放但改回靜音，按鈕顯示「開啟聲音」', () => {
+    const { container } = renderVideo();
+    setView(true);
+    const video = getVideo(container);
+    pausedState.set(video, false);
+    fireEvent.click(screen.getByRole('button', { name: /開啟聲音/ }));
+    expect(video.muted).toBe(false);
+    setView(false);
+    expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+    HTMLMediaElement.prototype.play.mockClear();
+    setView(true);
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+    expect(video.muted).toBe(true);
+    expect(screen.getByRole('button', { name: /開啟聲音/ })).toBeInTheDocument();
+  });
+
+  test('一直在畫面內時，開聲音的設定持續有效（不會被改回靜音）', () => {
+    const { container } = renderVideo();
+    setView(true);
+    const video = getVideo(container);
+    pausedState.set(video, false);
+    fireEvent.click(screen.getByRole('button', { name: /開啟聲音/ }));
+    // 同樣在畫面內的重複通知（例如門檻變化）不應影響聲音
+    setView(true);
+    expect(video.muted).toBe(false);
+    expect(screen.getByRole('button', { name: /關閉聲音/ })).toBeInTheDocument();
+  });
+
+  test('減少動態時由使用者帶聲音開始播放：捲離暫停後捲回維持暫停，不自動續播', () => {
+    stubReducedMotion(true);
+    const { container } = renderVideo();
+    fireEvent.click(screen.getByRole('button', { name: '播放宣傳影片' }));
+    const video = getVideo(container);
+    pausedState.set(video, false);
+    setView(false);
+    HTMLMediaElement.prototype.play.mockClear();
+    setView(true);
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  });
+});
+
 describe('失敗與缺檔', () => {
   test('播放失敗：留著封面，顯示文字說明、重試鈕與展開的逐字稿，不再有播放器', () => {
     const { container } = renderVideo();
@@ -311,6 +419,10 @@ describe('pickPromoVideo', () => {
   test('safeMediaUrl 與 formatClock', () => {
     expect(safeMediaUrl('/media/x.mp4')).toBe('/media/x.mp4');
     expect(safeMediaUrl('media/x.mp4')).toBeNull();
+    // 稽核 FE2-10：與通知條同一支嚴格檢查
+    ['/\\evil.com/a.mp4', '//evil.com/a.mp4', '/.//evil.com/a.mp4', 'javascript:alert(1)', '/media/a\tb.mp4'].forEach((url) => {
+      expect(safeMediaUrl(url), url).toBeNull();
+    });
     expect(formatClock(0)).toBe('0:00');
     expect(formatClock(65.9)).toBe('1:05');
     expect(formatClock(412)).toBe('6:52');

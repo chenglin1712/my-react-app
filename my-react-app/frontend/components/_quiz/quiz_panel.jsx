@@ -21,6 +21,15 @@ import OfflineNotice from "@components/ui/OfflineNotice";
 import { confirmAction } from "@components/ui/ConfirmDialog";
 import { QUIZ_LEVEL_NAME_BY_ID } from "./quizLevels";
 import { useQuizFocusMode } from "./useQuizFocusMode";
+import { useUnsavedChangesGuard } from "../../src/_admin/hooks/useUnsavedChangesGuard";
+
+// 稽核 FE4-01：作答中被攔下站內換頁（連結、上一頁）時的確認框；文案刻意與「離開測驗」按鈕的確認框分開（說明不同）。
+const confirmLeaveQuizWithProgress = () => confirmAction({
+    title: "離開測驗？",
+    message: <p className="mb-0">你的作答還沒有繳交，離開後目前的作答會遺失。</p>,
+    confirmLabel: "離開測驗",
+    cancelLabel: "繼續作答",
+});
 
 const Panel = ({ tribe = "tayal" }) => {
     const { level } = useParams();
@@ -51,6 +60,16 @@ const Panel = ({ tribe = "tayal" }) => {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const online = useOnlineStatus();
     const [submitError, setSubmitError] = useState("");
+
+    // 稽核 FE4-01：作答只存在記憶體裡，重新整理、上一頁、關分頁原本都不會警告，
+    // 而且重新整理會向伺服器重新出一份新題目，原本的作答與用時全部消失。
+    // 有作答進度（答過任一題或標過星）且尚未繳交時，掛上站內換頁攔截與 beforeunload。
+    // 不做 sessionStorage 還原：重新整理後還原等於沿用上一份 quizId，會改變「每次進來就是一份新測驗」的出題語意
+    // （也牽涉同一分頁換帳號後沿用別人的 quizId、伺服器以 createdAt 算用時），所以只做警告。
+    const [submitted, setSubmitted] = useState(false);
+    const hasProgress = userAnswers.some((a) => a != null) || userStars.some((s) => s === "T");
+    // 稽核 FE4-01（驗證後修正）：給學生看的離開確認用測驗語氣，不用後台共用的「尚未儲存的變更」。
+    const { allowNextNavigation } = useUnsavedChangesGuard(quizReady && hasProgress && !submitted, { confirm: confirmLeaveQuizWithProgress });
 
     // 說明面板只留 click 開關（原本 hover 與 click 兩套並存），可用 Esc 關閉
     useEffect(() => {
@@ -150,6 +169,9 @@ const Panel = ({ tribe = "tayal" }) => {
         const fallbackData = {
             title: level_ch,
             tribe,
+            // 稽核 FE4-14：成績單頁只在暫存的族語、等級與目前網址一致且未過期時才採用這份暫存
+            level: String(level),
+            savedAt: Date.now(),
             questions: savedQuestions,
             answers: userAnswers,
             correctAnswers: quizInfo?.ans ?? [],
@@ -164,6 +186,10 @@ const Panel = ({ tribe = "tayal" }) => {
         }
 
         setIsSubmitting(false);
+        // 稽核 FE4-01：已經繳交，解除離開攔截；dirty 要等下一次 render 才變 false，
+        // 所以緊接著的這次導頁要先用 allowNextNavigation 放行，否則會被自己攔下來多問一次。
+        setSubmitted(true);
+        allowNextNavigation();
         navigate(`${basePath}/${level}/submit`, {
             state: {
                 situationID,
@@ -219,6 +245,8 @@ const Panel = ({ tribe = "tayal" }) => {
                                     cancelLabel: "繼續作答",
                                 });
                                 if (isConfirmed) {
+                                    // 稽核 FE4-01：使用者已在這個確認框同意放棄作答，不要再被離開攔截問第二次
+                                    allowNextNavigation();
                                     navigate(basePath);
                                 }
                             }}

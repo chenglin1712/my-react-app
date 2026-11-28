@@ -212,6 +212,9 @@ export default function SentenceOrder({ question, _selected, checked, onSelect, 
       answer: question.words,
     });
     onConfirm?.(true);
+    // FE4-04：確認鈕被結果文字取代，報讀器不會自己念出結果；用全站常駐的 live region 公告。
+    const answerText = question.answer.join(" ");
+    announce(isCorrect ? `正確。正確答案：${answerText}` : `錯誤。正確答案：${answerText}`);
     if (isCorrect) {
       playCorrectSound();
     }

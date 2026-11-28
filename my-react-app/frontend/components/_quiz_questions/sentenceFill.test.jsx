@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SentenceFill from './sentenceFill';
 import { createAuthorizedAudio } from '../../utils/authAudio';
+import { ANNOUNCE_EVENT } from '../../utils/announce';
 
 vi.mock('../../utils/authAudio', () => ({ createAuthorizedAudio: vi.fn() }));
 vi.mock('lottie-web', () => ({ default: { loadAnimation: () => ({ addEventListener: vi.fn(), destroy: vi.fn() }) } }));
@@ -52,6 +53,30 @@ describe('SentenceFill', () => {
 
     await user.click(screen.getByRole('button', { name: '播放句子語音' }));
     expect(createAuthorizedAudio).toHaveBeenCalledTimes(1);
+  });
+
+  test('FE4-03：選項用 aria-pressed 揭露哪一個已選取', () => {
+    render(<SentenceFill question={QUESTION} selected="好" checked={false} onSelect={vi.fn()} onConfirm={vi.fn()} />);
+    expect(screen.getByRole('button', { name: '好', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '壞', pressed: false })).toBeInTheDocument();
+  });
+
+  test('FE4-03：確認後父層的 selected 換成作答結果物件，仍標出使用者選的選項與對錯文字', () => {
+    const result = { result: false, userAnswer: '壞', correctAnswer: '好' };
+    render(<SentenceFill question={QUESTION} selected={result} checked onSelect={vi.fn()} onConfirm={vi.fn()} />);
+    const wrong = screen.getByRole('button', { name: '壞（你的答案，錯誤）', pressed: true });
+    expect(wrong).toHaveClass('wrong');
+    expect(screen.getByRole('button', { name: '好（正確答案）', pressed: false })).toHaveClass('correct');
+  });
+
+  test('FE4-04：按確認後念出對錯與正確答案', async () => {
+    const handler = vi.fn();
+    window.addEventListener(ANNOUNCE_EVENT, handler);
+    const user = userEvent.setup();
+    render(<SentenceFill question={QUESTION} selected="壞" checked={false} onSelect={vi.fn()} onConfirm={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: '確認' }));
+    expect(handler.mock.calls.map((c) => c[0].detail.message)).toContain('錯誤。正確答案：好');
+    window.removeEventListener(ANNOUNCE_EVENT, handler);
   });
 
   describe('詞形干擾項的說明', () => {

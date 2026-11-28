@@ -9,6 +9,13 @@ const detailOf = (error) => {
     return typeof detail === 'string' && detail.trim() !== '' ? detail.trim() : '';
 };
 
+// 稽核 FE4-08：後端 400 會附 errors（DRF 欄位錯誤）。依是哪個欄位出錯決定說法，
+// 不再因為「有附圖」就一律說圖片有問題；沒有欄位資訊時才退回原本的推斷。
+const fieldErrorsOf = (error) => {
+    const errors = error?.data?.errors;
+    return errors && typeof errors === 'object' && !Array.isArray(errors) ? errors : null;
+};
+
 export function describeChatError(error, { image = false } = {}) {
     const status = error?.status;
     const code = error?.data?.code;
@@ -22,7 +29,16 @@ export function describeChatError(error, { image = false } = {}) {
     if (image && status === 403 && code === 'ai_image_input_disabled') {
         return { kind: 'image_off', text: '圖片提問目前沒有開放，請改用文字提問。', retryable: false };
     }
-    if (image && status === 400) {
+    if (status === 400) {
+        const fields = fieldErrorsOf(error);
+        if (fields && (fields.message || fields.text)) {
+            return { kind: 'too_long', text: '這個問題太長了，請縮短到 1000 字以內再送出。', retryable: false };
+        }
+        if (fields && fields.image) {
+            return { kind: 'image_rejected', text: '這張圖片無法使用，請換一張或重新拍照。', retryable: false };
+        }
+    }
+    if (image && status === 400 && !fieldErrorsOf(error)) {
         return { kind: 'image_rejected', text: '這張圖片無法使用，請換一張或重新拍照。', retryable: false };
     }
     if (image && status === 429) {

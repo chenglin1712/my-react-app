@@ -87,9 +87,10 @@
   margin: 0 0 0.2rem;
 }
 
+/* 稽核 D1-04：羅馬拼音一律用主文字色，不再被族語識別色的 inline style 蓋掉（族語色不當文字色，見 DESIGN.md） */
 .zone-card-subtitle {
   font-size: var(--yy-text-sm);
-  color: var(--yy-calm-accent);
+  color: var(--yy-calm-text);
   font-weight: 600;
   margin: 0 0 0.6rem;
   font-family: var(--yy-font-body);

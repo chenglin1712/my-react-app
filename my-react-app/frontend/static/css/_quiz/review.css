@@ -98,6 +98,38 @@
     gap: 5px;
 }
 
+/* FE4-11：左欄原本是 inline style 50%，無法被媒體查詢覆蓋；改 class，手機單欄堆疊 */
+.review-main-col {
+    width: 50%;
+}
+
+@media (max-width: 720px) {
+    .review-container {
+        flex-direction: column;
+    }
+
+    .review-main-col {
+        width: 100%;
+    }
+
+    .review-table-container {
+        overflow-x: auto;
+    }
+}
+
+/* FE4-13：給報讀器的結果文字，視覺上隱藏 */
+.review-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
 .review-nav {
     display: flex;
     justify-content: center;
