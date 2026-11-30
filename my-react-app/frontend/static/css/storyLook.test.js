@@ -56,8 +56,9 @@ describe("首頁捲動敘事樣式", () => {
     });
   });
 
-  it("不是目前這一步仍維持 3:1 的對比（不低於 0.6 透明度）；目前這一步是白底卡片加柔影", () => {
-    const op = Number(find(".home-story__step").body.match(/opacity:\s*([\d.]+)/)[1]);
+  it("不是目前這一步的標題仍維持 3:1 的對比（不低於 0.6 透明度；D1-09 起只退標題，不整步降透明度）；目前這一步是白底卡片加柔影", () => {
+    expect(find(".home-story__step").body).not.toMatch(/opacity:/);
+    const op = Number(find(".home-story__step b, .home-story__step h3").body.match(/opacity:\s*([\d.]+)/)[1]);
     expect(op).toBeGreaterThanOrEqual(0.6);
     expect(find(".home-story__step.is-on").body).toMatch(/background:\s*var\(--yy-calm-surface\)/);
     expect(find(".home-story__step.is-on").body).toMatch(/box-shadow:\s*var\(--yy-elev-2\)/);
@@ -74,7 +75,7 @@ describe("首頁捲動敘事樣式", () => {
     const s = find(".home-story__stage", /max-width:\s*900px/).body;
     expect(s).toMatch(/position:\s*static/);
     expect(s).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
-    expect(find(".home-story__step", /max-width:\s*900px/).body).toMatch(/opacity:\s*1/);
+    expect(find(".home-story__step b, .home-story__step h3", /max-width:\s*900px/).body).toMatch(/opacity:\s*1/);
     // FE2-08：堆疊版說明用自然高度（原本固定 96px，80 字在窄欄或放大字級時會被截斷）
     expect(find(".home-story__step p, .home-story__step.is-on p", /max-width:\s*900px/).body).toMatch(/max-height:\s*none/);
     expect(find(".home-story__layer:not(.is-first)", /max-width:\s*900px/).body).toMatch(/display:\s*none/);
@@ -110,7 +111,7 @@ describe("首頁捲動敘事樣式", () => {
 
   it("減少動態：所有轉場關閉，目前步驟與換字不位移", () => {
     const r = /prefers-reduced-motion/;
-    expect(find(".home-story__layer, .home-story__glyph, .home-story__step, .home-story__step p, .home-story__cue", r).body).toMatch(/transition:\s*none/);
+    expect(find(".home-story__layer, .home-story__glyph, .home-story__step, .home-story__step b, .home-story__step h3, .home-story__step p, .home-story__cue", r).body).toMatch(/transition:\s*none/);
     expect(find(".home-story__step.is-on", r).body).toMatch(/transform:\s*none/);
     expect(find(".home-story__glyph.is-swapping", r).body).toMatch(/transform:\s*none/);
   });

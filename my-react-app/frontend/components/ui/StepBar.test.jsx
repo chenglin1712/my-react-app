@@ -109,3 +109,31 @@ describe('StepBar 的圓點與連線（P4-6）', () => {
     expect(container.querySelector('.yy-step-diamond')).toBeNull();
   });
 });
+
+// 稽核 D2-18：已完成的連線直接是滿的，只有剛完成的那一段播填滿
+describe('StepBar 只對剛完成的連線播動畫（稽核 D2-18）', () => {
+  const steps = ['選擇族語', '開始測驗', '看結果'];
+  const justDone = (container) => Array.from(container.querySelectorAll('.yy-step-item')).map((li) => li.classList.contains('is-just-done'));
+
+  test('直接掛載在第 3 步（換頁重新掛載）：第 1 段是滿的但不重播，只有通往目前步驟的第 2 段播', () => {
+    const { container } = render(<StepBar steps={steps} current={3} />);
+    const items = container.querySelectorAll('.yy-step-item');
+    expect(items[0]).toHaveClass('is-done');
+    expect(justDone(container)).toEqual([false, true, false]);
+  });
+
+  test('從第 2 步走到第 3 步：只有剛完成的第 2 段標 is-just-done', () => {
+    const { container, rerender } = render(<StepBar steps={steps} current={2} />);
+    expect(justDone(container)).toEqual([true, false, false]);
+    rerender(<StepBar steps={steps} current={3} />);
+    expect(justDone(container)).toEqual([false, true, false]);
+  });
+
+  test('往回走（第 3 步回到第 2 步）：沒有剛完成的段，同一步重新 render 也不會重播', () => {
+    const { container, rerender } = render(<StepBar steps={steps} current={3} />);
+    rerender(<StepBar steps={steps} current={2} />);
+    expect(justDone(container)).toEqual([false, false, false]);
+    rerender(<StepBar steps={steps} current={2} />);
+    expect(justDone(container)).toEqual([false, false, false]);
+  });
+});

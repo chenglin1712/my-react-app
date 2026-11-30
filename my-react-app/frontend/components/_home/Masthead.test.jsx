@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, expect, test, vi } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
 import HomeMasthead from './Masthead';
 import { pickMastheadContent, DEFAULT_MARQUEE_ITEMS, DEFAULT_TAGLINE, DEFAULT_QUOTE } from './mastheadContent';
 const DEFAULTS = { marqueeItems: DEFAULT_MARQUEE_ITEMS, tagline: DEFAULT_TAGLINE, quote: DEFAULT_QUOTE };
@@ -86,5 +86,30 @@ describe('HomeMasthead', () => {
     expect(container.querySelector('b')).toBeNull();
     expect(container.querySelector('.home-mast__quote').textContent).toBe(evil);
     expect(container.querySelector('.home-mast__tagline').textContent).toBe(evil);
+  });
+
+  // D2-13：報頭離開畫面就解除捲動監聽，捲回來再接上
+  test('報頭離開畫面解除捲動監聽、回到畫面再接上', () => {
+    let observerCallback;
+    const disconnect = vi.fn();
+    vi.stubGlobal('IntersectionObserver', function IO(cb) {
+      observerCallback = cb;
+      this.observe = vi.fn();
+      this.disconnect = disconnect;
+    });
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const scrollCalls = (spy) => spy.mock.calls.filter(([type]) => type === 'scroll').length;
+    const { unmount } = render(<HomeMasthead />);
+    expect(scrollCalls(add)).toBe(1);
+    act(() => observerCallback([{ isIntersecting: false }]));
+    expect(scrollCalls(remove)).toBe(1);
+    act(() => observerCallback([{ isIntersecting: true }]));
+    expect(scrollCalls(add)).toBe(2);
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+    add.mockRestore();
+    remove.mockRestore();
+    vi.unstubAllGlobals();
   });
 });

@@ -89,6 +89,22 @@ describe('SearchSpotlight', () => {
     expect(screen.getAllByRole('option')).toHaveLength(2);
   });
 
+  test('稽核 D2-09：第一次開啟播進場；組字結束後再顯示加 data-instant 不重播，失焦後重置', async () => {
+    setup();
+    const input = await openSuggestions();
+    const list = screen.getByRole('listbox');
+    expect(list).not.toHaveAttribute('data-instant');
+    fireEvent.compositionStart(input);
+    expect(list).toHaveAttribute('hidden');
+    fireEvent.compositionEnd(input);
+    await act(async () => { await vi.advanceTimersByTimeAsync(SUGGESTION_DELAY_MS); });
+    expect(screen.getByRole('listbox')).not.toHaveAttribute('hidden');
+    expect(screen.getByRole('listbox')).toHaveAttribute('data-instant');
+    fireEvent.blur(input);
+    await openSuggestions();
+    expect(screen.getByRole('listbox')).not.toHaveAttribute('data-instant');
+  });
+
   test('失焦後清單收起，且在途的舊請求回來也不會再顯示', async () => {
     setup();
     const input = await openSuggestions();

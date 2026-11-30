@@ -40,7 +40,7 @@ export default function NoteShare() {
   } = useSharedNotesPager(filter, myUid);
   const { toast, showToast } = useToast();
   // 手機下拉重新整理（P6-3）。每個手勢都有按鈕備援：工具列上的「重新整理」鈕一直都在。
-  const pullToRefresh = usePullToRefresh(refresh, { enabled: !showModal });
+  const { indicatorRef: pullIndicatorRef } = usePullToRefresh(refresh, { enabled: !showModal });
 
   const redirectTimerRef = useRef(null);
   // 開 Modal（點卡片、或從 /note/share/:id 這種分享連結進來）可能重疊——
@@ -257,14 +257,9 @@ export default function NoteShare() {
   return (
     <div className="yy-page ns-page">
     {/* 下拉指示（P6-3）：純視覺，所以 aria-hidden——這個手勢的無障礙路徑是工具列上一直都在的「重新整理」按鈕。
-        拉到門檻前顯示「下拉重新整理」，到了顯示「放開即可重新整理」；位置用 transform，減少動態時不位移。 */}
-    <div
-      className={`ns-pull${pullToRefresh.state === "idle" ? "" : " is-active"}${pullToRefresh.state === "ready" ? " is-ready" : ""}`}
-      style={{ "--ns-pull": `${pullToRefresh.pull}px` }}
-      aria-hidden="true"
-    >
-      {pullToRefresh.state === "ready" ? "放開即可重新整理" : pullToRefresh.state === "pulling" ? "下拉重新整理" : ""}
-    </div>
+        拉到門檻前顯示「下拉重新整理」，到了顯示「放開即可重新整理」，放手後顯示「重新整理中…」（稽核 D2-19：由 hook 用 ref 直接寫，
+        拖動時不經過頁面 state）；位置用 transform，減少動態時不位移。 */}
+    <div className="ns-pull" data-state="idle" ref={pullIndicatorRef} aria-hidden="true" />
     <div className="note-hero yy-fade-up">
       <h1 className="note-hero-title" ref={heroTitleRef} tabIndex={-1}>筆記分享區</h1>
       <TabSwitch

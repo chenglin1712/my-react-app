@@ -64,6 +64,16 @@ body:has(.modal.show, .offcanvas.show, .modal-backdrop.show) .bot-launcher {
     }
 }
 
+/* 稽核 D1-10：窄螢幕（含手機底部 tab bar）的頁面底部替啟動鈕保留空間，捲到最底時最後一列內容（最新消息、頁尾）
+   能完整露出，不被浮鈕壓住；浮鈕位置不變。保留量 = 啟動鈕離底距離（--bot-bottom，已含 tab bar 與離線橫幅）＋鈕高＋間距。
+   選擇器前面多一個 html，蓋過 Navbar.css 的 body:has(.yy-tabbar) { padding-bottom: tab bar 高 }（那段的值已含在 --bot-bottom 裡）。
+   啟動鈕不在畫面上（聊天視窗開著、/bot 頁）時 :has() 不成立，不多留白。 */
+@media (max-width: 900px) {
+    html body:has(.bot-launcher) {
+        padding-bottom: calc(var(--bot-bottom, calc(20px + env(safe-area-inset-bottom, 0px))) + var(--yy-control-md) + var(--yy-space-2));
+    }
+}
+
 /* 手機（P6-2）：縮成 44px 圓形圖示，壓到的內容面積少一半；文字只留給報讀器（按鈕本身有 aria-label） */
 @media (max-width: 600px) {
     .bot-launcher {

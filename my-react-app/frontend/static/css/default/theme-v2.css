@@ -24,6 +24,7 @@
   --yy-cream: #F3E7CF;
   --yy-cream-dim: #EFE1C4;
   --yy-ink: #221812;
+  --yy-ink-on-light: #221812; /* 稽核 D1-07：淺色底（金、淡金）上的墨字與墨色底，深色模式不換值；--yy-ink 深色會變象牙白 */
   --yy-text-secondary: #3E3226;
   --yy-text-tertiary: #5A4B3B;
   --yy-text-muted: #6B5A47;
@@ -194,6 +195,7 @@
 
   /* ---------- 表面與焦點（審查項 P2-12、P2-19）---------- */
   --yy-surface: #FFFFFF;          /* 卡片、輸入框、彈窗的底色 */
+  --yy-surface-on-color: #FFFFFF; /* 稽核 D1-07：紅、靛藍這類深色實底上的白字；--yy-surface 深色會變深灰，這個不換 */
   --yy-surface-page: var(--yy-cream);
   --yy-border: var(--yy-ink);     /* Y2K 粗黑框 */
   --yy-focus-ring: 3px solid var(--yy-red);
@@ -508,6 +510,30 @@
   --bs-secondary-rgb: 211, 206, 193;
 }
 
+/* 舊 token 的深色值（稽核 D1-07、D1-08）：.yy-card、分類列、篩選標籤、翻面提示、筆記頁大標仍讀舊的
+   --yy-surface／--yy-ink／--yy-text-*，原本只有淺色值，深色下變成白底或深字貼深底。
+   這裡只補值、一律指向已過對比守門的 --yy-calm-*（calmPalette.test.js），不寫新色碼；
+   公開深色模式的旗標（VITE_ENABLE_DARK_THEME）維持關閉，淺色畫面完全不變。
+   --yy-ink-on-light 是金色、淡金這類淺色底上的墨字（例如詞頻 chip、彈窗圖示、離線橫幅底色），深淺色都不換。 */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --yy-surface: var(--yy-calm-surface);
+    --yy-border: var(--yy-calm-line);
+    --yy-ink: var(--yy-calm-text);
+    --yy-text-secondary: var(--yy-calm-text-sub);
+    --yy-text-tertiary: var(--yy-calm-text-sub);
+    --yy-text-muted: var(--yy-calm-text-sub);
+  }
+}
+:root[data-theme="dark"] {
+  --yy-surface: var(--yy-calm-surface);
+  --yy-border: var(--yy-calm-line);
+  --yy-ink: var(--yy-calm-text);
+  --yy-text-secondary: var(--yy-calm-text-sub);
+  --yy-text-tertiary: var(--yy-calm-text-sub);
+  --yy-text-muted: var(--yy-calm-text-sub);
+}
+
 /* 動態語法（S2-2）：全站只有三種動態，其他一律不加。
    1. 回饋：按下、hover、焦點的顏色與 transform，150ms（--dur-fast）
    2. 狀態：彈窗與浮層進場 200 到 240ms、退場 160ms（退場比進場快）；載入佔位與錄音中這類「正在進行」的指示可以循環
@@ -753,17 +779,19 @@
 
 /* ---------- 卡片 / 按鈕 ---------- */
 
+/* 稽核 D1-07：邊框改讀 --yy-border（淺色仍等於 --yy-ink，深色指向 --yy-calm-line），底色 --yy-surface 深色已有值 */
 .yy-card {
   background: var(--yy-surface);
-  border: var(--yy-border-width) solid var(--yy-ink);
+  border: var(--yy-border-width) solid var(--yy-border);
   border-radius: var(--yy-radius-panel);
 }
+/* 稽核 D2-23、D2-01：上浮量用 --yy-lift、時長與曲線用全站 token；減少動態時 hover 不位移（只包在 no-preference 裡） */
 .yy-card--hover {
-  transition: transform .2s ease, box-shadow .2s ease;
+  transition: transform var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
 }
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .yy-card--hover:hover {
-    transform: translateY(-2px);
+    transform: translateY(var(--yy-lift));
   }
 }
 
@@ -1009,7 +1037,7 @@
 .yy-diamond-badge {
   position: relative;
   isolation: isolate;
-  color: var(--yy-diamond-text, var(--yy-surface));
+  color: var(--yy-diamond-text, var(--yy-surface-on-color)); /* 稽核 D1-07：實色菱形上的白字，深色不換 */
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1088,17 +1116,46 @@
 .yy-modal-overlay.is-leaving .yy-modal-box {
   animation: yy-pop-out var(--dur-overlay-out) var(--ease-out) both;
 }
+
+/* 確認對話框（components/ui/ConfirmDialog.jsx，稽核 D2-22）：和其他浮層同一組狀態動態，
+   進場 --dur-overlay-in（opacity＋scale .94），退場 --dur-overlay-out（scale .96）。
+   鍵盤觸發（.is-instant）與減少動態都瞬間出現與消失，所以動畫只寫在 no-preference 裡。
+   背板的終值是 Bootstrap 的 --bs-backdrop-opacity，keyframes 只寫起點（或終點），不覆寫它。 */
+@keyframes yy-backdrop-in {
+  from { opacity: 0; }
+}
+@keyframes yy-backdrop-out {
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .yy-confirm:not(.is-instant) .modal-dialog {
+    animation: yy-pop var(--dur-overlay-in) var(--ease-out) both;
+  }
+  .yy-confirm-backdrop:not(.is-instant) {
+    animation: yy-backdrop-in var(--dur-overlay-in) var(--ease-out) both;
+  }
+  .yy-confirm.is-leaving:not(.is-instant) .modal-dialog {
+    animation: yy-pop-out var(--dur-overlay-out) var(--ease-out) both;
+  }
+  .yy-confirm-backdrop.is-leaving:not(.is-instant) {
+    animation: yy-backdrop-out var(--dur-overlay-out) var(--ease-out) both;
+  }
+}
+.yy-confirm.is-leaving,
+.yy-confirm-backdrop.is-leaving {
+  pointer-events: none;
+}
 .yy-modal-icon {
   width: 70px;
   height: 70px;
   border-radius: var(--yy-radius-round);
   background: var(--yy-gold-light);
-  border: var(--yy-border-width) solid var(--yy-ink);
+  border: var(--yy-border-width) solid var(--yy-ink-on-light);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 2.125rem;
-  color: var(--yy-ink);
+  color: var(--yy-ink-on-light); /* 稽核 D1-07：淡金底上的墨字，深色模式不跟著變亮 */
   margin: 0 auto 18px;
 }
 .yy-modal-close {
@@ -1499,7 +1556,7 @@
   --bs-btn-active-color: var(--yy-cream);
   --bs-btn-active-bg: var(--yy-red-dark);
   --bs-btn-active-border-color: var(--yy-ink);
-  --bs-btn-disabled-color: var(--yy-cream);
+  --bs-btn-disabled-color: var(--yy-surface); /* 稽核 D1-08：停用底 --yy-text-muted 深色會變亮，字改讀 --yy-surface 跟著反轉（淺色由米白改白，停用鈕不受對比規範） */
   --bs-btn-disabled-bg: var(--yy-text-muted);
   --bs-btn-disabled-border-color: var(--yy-text-muted);
   --bs-btn-focus-shadow-rgb: 158, 27, 36;
@@ -1552,6 +1609,11 @@ body::before {
 @media print {
   body::before {
     display: none;
+  }
+  /* 稽核 D2-20：列印時捲動進場區塊直接顯示終態，避免未捲到的內容印成空白 */
+  .yy-reveal {
+    opacity: 1;
+    transform: none;
   }
 }
 

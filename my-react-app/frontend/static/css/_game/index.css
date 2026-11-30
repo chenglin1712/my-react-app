@@ -84,8 +84,13 @@
     aspect-ratio: 4 / 3;
 }
 
+/* D1-01：大卡原本 span 3 列又被 grid 預設拉伸，等高於右側三卡（約 1720px），中間只剩一個圖示的大片空白。
+   改成不拉伸（align-self: start）、高度只取內容；右欄較高時大卡在捲動中貼著上緣（sticky），不留空洞 */
 .gamehub-card--feature {
     grid-row: span 3;
+    align-self: start;
+    position: sticky;
+    top: 96px;
     display: flex;
     flex-direction: column;
     background: var(--yy-calm-tint-copper-2) !important;
@@ -127,6 +132,7 @@
 .gamehub-card-art {
     display: flex;
     flex: 1;
+    padding-block: var(--yy-space-6);
     align-items: center;
     justify-content: center;
     color: var(--yy-calm-copper);
@@ -382,12 +388,23 @@
 }
 
 @media (max-width: 720px) {
+    /* D1-02：手機左右各留 56px 會把卡片擠到 276px（388px 寬時）；改為 16px 側邊留白（DESIGN.md 手機版） */
+    .gamehub-grid-section {
+        padding-inline: var(--yy-space-4);
+    }
+
     .gamehub-grid {
         grid-template-columns: 1fr;
     }
 
     .gamehub-card--feature {
         grid-row: auto;
+        position: static;
+    }
+
+    /* D1-02：大卡封面與其他卡一致改 16:7，標題才不會被推到第一屏外 */
+    .gamehub-card--feature .gamehub-card-cover {
+        aspect-ratio: 16 / 7;
     }
 
     .gamehub-card--feature .gamehub-card-head {

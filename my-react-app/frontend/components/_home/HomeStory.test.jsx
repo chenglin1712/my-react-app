@@ -133,8 +133,9 @@ describe('HomeStory 內容（對照首頁設計稿）', () => {
     expect(container.querySelectorAll('.home-story__step.is-on')).toHaveLength(1);
     expect(container.querySelectorAll('.home-story__layer.is-on')).toHaveLength(3);
     expect(container.querySelector('.home-story__glyph')).toHaveTextContent('記住');
-    // 進度條用 CSS 變數：0.55 * 4 = 2.2
-    expect(stage.style.getPropertyValue('--story-f')).toBe('2.200');
+    // 進度條用 CSS 變數：0.55 * 4 = 2.2（D2-12：只寫在進度條容器，不寫在舞台）
+    expect(container.querySelector('.home-story__progress').style.getPropertyValue('--story-f')).toBe('2.200');
+    expect(stage.style.getPropertyValue('--story-f')).toBe('');
     vi.useRealTimers();
   });
 

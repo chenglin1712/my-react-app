@@ -98,6 +98,9 @@ const Navbar = ({ onOpenBot }) => {
 
   const [isUserOpen, setIsUserOpen] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  // 稽核 D2-10：鍵盤開關（click 的 detail 為 0、或 Escape）時不播進出場，滑鼠點擊與 hover 照常有動態
+  const [dropdownInstant, setDropdownInstant] = useState(false);
+  const closeDropdownFrom = (e) => { setDropdownInstant(e?.detail === 0); setIsDropdownOpen(false); };
   const dropdownTriggerRef = useRef(null);
   const userSidebarRef = useRef(null);
   const menuToggleRef = useRef(null);
@@ -169,11 +172,13 @@ const Navbar = ({ onOpenBot }) => {
             onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setIsDropdownOpen(false); }}
             onKeyDown={(e) => {
               if (e.key === "Escape" && isDropdownOpen) {
+                setDropdownInstant(true);
                 setIsDropdownOpen(false);
                 dropdownTriggerRef.current?.focus();
               }
             }}
-            onMouseLeave={() => setIsDropdownOpen(false)}
+            onMouseEnter={() => setDropdownInstant(false)}
+            onMouseLeave={() => { setDropdownInstant(false); setIsDropdownOpen(false); }}
           >
             <button
               type="button"
@@ -182,7 +187,7 @@ const Navbar = ({ onOpenBot }) => {
               aria-haspopup="true"
               aria-expanded={isDropdownOpen}
               aria-controls="note-dropdown-menu"
-              onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+              onClick={(e) => { setDropdownInstant(e.detail === 0); setIsDropdownOpen(!isDropdownOpen); }}
             >
               <span className="flex items-center gap-1">
                 <NotebookPen size={20} />
@@ -190,12 +195,16 @@ const Navbar = ({ onOpenBot }) => {
                 <ChevronDown size={16} />
               </span>
             </button>
-            <div id="note-dropdown-menu" className={`dropdown-content ${isDropdownOpen ? "active" : ""}`}>
+            <div
+              id="note-dropdown-menu"
+              className={`dropdown-content ${isDropdownOpen ? "active" : ""}`}
+              data-instant={dropdownInstant ? "" : undefined}
+            >
               {/* 稽核 FE1-20：加 end，在 /note/share 時「寫筆記」才不會跟「筆記分享區」一起被標成目前頁 */}
-              <NavLink className="dropdown-item" to="/note" end onClick={() => setIsDropdownOpen(false)}>
+              <NavLink className="dropdown-item" to="/note" end onClick={closeDropdownFrom}>
                 寫筆記
               </NavLink>
-              <NavLink className="dropdown-item" to="/note/share" onClick={() => setIsDropdownOpen(false)}>
+              <NavLink className="dropdown-item" to="/note/share" onClick={closeDropdownFrom}>
                 筆記分享區
               </NavLink>
             </div>

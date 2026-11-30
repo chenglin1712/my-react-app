@@ -116,8 +116,10 @@
 .word-sheet-backdrop.modal-backdrop {
   /* Bootstrap 的 offcanvas 遮罩把黑色與 .5 透明度寫死（不像 modal 有 --bs-backdrop-* 變數），所以直接覆寫屬性 */
   background-color: var(--yy-scrim);
-  -webkit-backdrop-filter: blur(var(--yy-scrim-blur));
-  backdrop-filter: blur(var(--yy-scrim-blur));
+  /* D2-05：卡片本身已是毛玻璃（.yy-glass，blur 18px），遮罩再模糊就是兩層 backdrop-filter 疊著進場一起重算
+     （手機的 85dvh 底部 sheet 加拖曳時成本最高）。詳情開著時遮罩只變暗、不模糊 */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* 遮罩本身的淡入淡出由 .fade 的 opacity 負責，顯示時要是完整的 1（Bootstrap 預設是 .5） */

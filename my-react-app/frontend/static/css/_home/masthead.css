@@ -191,40 +191,29 @@
   opacity: calc(1 - var(--mast-p, 0) * 0.7);
 }
 
+/* D2-14：「原語」不是可點元素，不做 hover 上浮與按壓縮放（回饋型動態暗示「可以按」）；只留游標跟隨的疊影 */
 .home-mast__ch {
   display: inline-block;
   cursor: default;
-  transition: transform 220ms var(--ease-out);
 }
 
-.home-mast__ch:active {
-  transform: scale(0.95);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .home-mast__ch:hover {
-    transform: translateY(-2%);
-  }
-}
-
-/* 進場：由下方淡入並從模糊變清楚，一字接一字（只在沒有要求減少動態時） */
+/* D2-02：進場回到全站規格（與 yy-enter 同：淡入並上移 8px、--dur-base、--ease-out），兩字只錯開 80ms，沒有模糊。
+   報頭不屬於強度 9 的捲動敘事段落（只在沒有要求減少動態時） */
 @media (prefers-reduced-motion: no-preference) {
   .home-mast__ch {
-    animation: home-mast-in 1100ms var(--ease-out) backwards;
-    animation-delay: calc(var(--i) * 200ms + 120ms);
+    animation: home-mast-in var(--dur-base) var(--ease-out) backwards;
+    animation-delay: calc(var(--i) * 80ms);
   }
 }
 
 @keyframes home-mast-in {
   from {
     opacity: 0;
-    transform: translateY(16px);
-    filter: blur(8px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
     transform: none;
-    filter: blur(0);
   }
 }
 

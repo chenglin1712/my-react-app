@@ -58,25 +58,29 @@ function ToastItem({ toast }) {
     close();
   };
 
+  // 稽核 D2-17：外層 .yy-toast-slot 負責高度（grid-template-rows 0fr⇄1fr 過渡），
+  // 新增或移除一則時，同一疊的其他則跟著平順補位，不再瞬間跳位
   return (
-    <div
-      className={`yy-toast${leaving ? " is-leaving" : ""}`}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => setHovered(true)}
-      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHovered(false); }}
-    >
-      <span className="yy-toast__msg">{toast.message}</span>
-      {toast.actionLabel && (
-        <button
-          type="button"
-          className="yy-toast__action"
-          onClick={runAction}
-        >
-          {toast.actionLabel}
-        </button>
-      )}
-      <button type="button" className="yy-toast__close" aria-label="關閉提示" onClick={close}><span aria-hidden="true">×</span></button>
+    <div className={`yy-toast-slot${leaving ? " is-leaving" : ""}`}>
+      <div
+        className={`yy-toast${leaving ? " is-leaving" : ""}`}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onFocus={() => setHovered(true)}
+        onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHovered(false); }}
+      >
+        <span className="yy-toast__msg">{toast.message}</span>
+        {toast.actionLabel && (
+          <button
+            type="button"
+            className="yy-toast__action"
+            onClick={runAction}
+          >
+            {toast.actionLabel}
+          </button>
+        )}
+        <button type="button" className="yy-toast__close" aria-label="關閉提示" onClick={close}><span aria-hidden="true">×</span></button>
+      </div>
     </div>
   );
 }

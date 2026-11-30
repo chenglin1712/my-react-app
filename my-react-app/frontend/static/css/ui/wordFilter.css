@@ -66,12 +66,12 @@
 
 .wf-chip--freq.is-selected {
   background: var(--yy-gold);
-  color: var(--yy-ink);
+  color: var(--yy-ink-on-light); /* 稽核 D1-07：金底墨字，深色模式不跟 --yy-ink 變亮 */
 }
 
 .wf-chip--letter.is-selected {
   background: var(--yy-blue);
-  color: var(--yy-surface);
+  color: var(--yy-surface-on-color); /* 稽核 D1-07：靛藍底白字，深色模式不跟 --yy-surface 變深 */
 }
 
 /* 勾號（文字與詞頻 chip 選中時多一個形狀線索）是 JSX 裡 aria-hidden 的 .wf-check，不放偽元素，

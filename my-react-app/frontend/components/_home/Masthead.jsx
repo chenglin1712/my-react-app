@@ -68,16 +68,47 @@ const HomeMasthead = ({ quote = "", tagline = "" }) => {
         const mast = mastRef.current;
         if (reduced || !mast) return undefined;
         let raf = 0;
+        let last = "";
+        let listening = false;
+        // D2-13：值沒變就不寫（捲過報頭後 p 恆為 1，不再每幀寫入 CSS 變數）
         const update = () => {
             raf = 0;
-            const p = Math.max(0, Math.min(1, window.scrollY / Math.max(1, mast.offsetHeight)));
-            mast.style.setProperty("--mast-p", p.toFixed(3));
+            const p = Math.max(0, Math.min(1, window.scrollY / Math.max(1, mast.offsetHeight))).toFixed(3);
+            if (p === last) return;
+            last = p;
+            mast.style.setProperty("--mast-p", p);
         };
         const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
-        update();
-        window.addEventListener("scroll", onScroll, { passive: true });
-        return () => {
+        const listen = () => {
+            if (listening) return;
+            listening = true;
+            window.addEventListener("scroll", onScroll, { passive: true });
+        };
+        const unlisten = () => {
+            if (!listening) return;
+            listening = false;
             window.removeEventListener("scroll", onScroll);
+        };
+        update();
+        listen();
+        // D2-13：報頭離開畫面（捲過去）就解除捲動監聽，先把進度定在 1；捲回來再接上。沒有 IntersectionObserver 時維持常駐監聽
+        let io = null;
+        if (typeof IntersectionObserver === "function") {
+            io = new IntersectionObserver(([entry]) => {
+                if (!entry) return;
+                if (entry.isIntersecting) {
+                    listen();
+                    onScroll();
+                } else {
+                    unlisten();
+                    if (!raf) raf = requestAnimationFrame(update);
+                }
+            });
+            io.observe(mast);
+        }
+        return () => {
+            unlisten();
+            io?.disconnect();
             if (raf) cancelAnimationFrame(raf);
         };
     }, [reduced]);

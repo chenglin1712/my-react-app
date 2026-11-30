@@ -133,7 +133,8 @@ describe('AdminLayout 登出：有未儲存內容時（data router）', () => {
         expect(await screen.findByText('HOME')).toBeInTheDocument();
         await new Promise((resolve) => { setTimeout(resolve, 20); });
         expect(router.state.location.pathname).toBe('/');
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        // 稽核 D2-22：確認框現在有 160ms 退場動畫（is-leaving），不會在同一個 tick 就消失，改成等它卸載
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     });
 
     test('確認後登出失敗：留在編輯頁顯示錯誤，編輯頁的離開保護恢復', async () => {

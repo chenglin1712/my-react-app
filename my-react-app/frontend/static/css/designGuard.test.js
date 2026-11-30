@@ -660,7 +660,9 @@ describe("P1 新增動態規則", () => {
 
   it("toast 與快捷鍵說明視窗：減少動態時 CSS 取消動畫，且 toast 從 scale(.94) 起、不從 0 起", () => {
     const toast = read("static", "css", "ui", "toast.css");
-    expect(toast).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.yy-toast,\s*\.yy-toast\.is-leaving\s*\{\s*animation:\s*none;/);
+    // 稽核 D2-17：toast 改用 transition＋@starting-style，減少動態時取消的是過渡（含外層高度 slot）
+    expect(toast).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.yy-toast,\s*\.yy-toast\.is-leaving,\s*\.yy-toast-slot,\s*\.yy-toast-slot\.is-leaving\s*\{\s*transition:\s*none;/);
+    expect(toast).toMatch(/@starting-style\s*\{\s*\.yy-toast\s*\{\s*opacity:\s*0;\s*transform:\s*scale\(0\.94\);/);
     expect(read("static", "css", "default", "theme-v2.css")).toMatch(/@keyframes yy-pop\s*\{\s*from\s*\{\s*transform:\s*scale\(0\.94\)/);
     // 說明視窗是鍵盤與按鈕直接觸發的，不加任何進出動畫
     expect(read("static", "css", "ui", "shortcutHelp.css")).not.toMatch(/animation|@keyframes/);
@@ -1039,7 +1041,10 @@ describe("P6-3／P6-4 手勢與學習紀錄", () => {
     expect(css).toMatch(/\.ns-pull\s*\{[^}]*z-index:\s*var\(--yy-z-dropdown\)/);
     expect(css).toMatch(/\.ns-pull\s*\{[^}]*transform:\s*translate\(-50%, calc\(var\(--ns-pull/);
     expect(css).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.ns-pull\s*\{\s*transform:\s*translate\(-50%, 0\)/);
-    expect(read("src/_note/noteshare.jsx")).toMatch(/aria-hidden="true"\s*>\s*\{pullToRefresh\.state/);
+    // 稽核 D2-19：指示器由 hook 用 ref 直接寫（不經過頁面 state），並有「重新整理中」狀態與淡出
+    expect(read("src/_note/noteshare.jsx")).toMatch(/className="ns-pull"[^>]*ref=\{pullIndicatorRef\}[^>]*aria-hidden="true"/);
+    expect(css).toMatch(/\.ns-pull\[data-state="refreshing"\]/);
+    expect(css).toMatch(/\.ns-pull\[data-state="idle"\][^{]*\{[^}]*transition:[^;]*var\(--dur-overlay-out\)/);
   });
 });
 

@@ -90,14 +90,15 @@
   transform-origin: left center;
 }
 
-/* 走過的連線填滿。有動態時用動畫（換頁重新掛載時也會播），減少動態時直接是滿的 */
+/* 走過的連線直接是滿的。稽核 D2-18：只有剛完成的那一段（StepBar 加 .is-just-done）播填滿動畫，
+   換頁重新掛載時其他已完成的段不再清空重填；時長降到 --dur-base。減少動態時一律直接是滿的 */
 .yy-step-item.is-done .yy-step-connector-fill {
   transform: scaleX(1);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .yy-step-item.is-done .yy-step-connector-fill {
-    animation: yy-step-fill 420ms var(--ease-out) both;
+  .yy-step-item.is-just-done .yy-step-connector-fill {
+    animation: yy-step-fill var(--dur-base) var(--ease-out) both;
   }
 }
 

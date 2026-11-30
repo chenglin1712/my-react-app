@@ -693,8 +693,10 @@
 }
 
 @media screen and (max-width: 768px) {
+    /* 稽核 D1-16：不用 100vw（桌面型捲軸會多算一條捲軸寬、造成橫向溢出）；側欄是 fixed，左右貼齊即是可視寬度 */
     .sidebar {
-        width: 100vw;
+        inset-inline: 0;
+        width: auto;
     }
 }
 
@@ -1009,10 +1011,11 @@
 }
 
 /* 左側項目讓出小字標的位置：.menu 的左內距從 0 長到 --mini-logo-w。右側的主題與登入靠 margin-left:auto 留在原位，
-   佈局自己分配空間，不會重疊。只有這一條小列在轉場時重排，成本很小。 */
+   佈局自己分配空間，不會重疊。只有這一條小列在轉場時重排，成本很小。
+   稽核 D2-11：屬敘事段落外的一般導覽，動畫版面屬性不用彈簧，改 --dur-base 與 --ease-out。 */
 @media (min-width: 1201px) {
     .navbar--magazine .menu {
-        transition: padding-left var(--dur-spring) var(--ease-spring);
+        transition: padding-left var(--dur-base) var(--ease-out);
     }
 
     .navbar--magazine[data-stuck="true"] .menu {
@@ -1214,4 +1217,12 @@
     .yy-tabbar__item:active {
         transform: none;
     }
+}
+
+/* 稽核 D2-10：筆記下拉與顯示設定面板用鍵盤（Enter／空白鍵，click 的 detail 為 0）或 Escape 開關時，
+   navbar.jsx／ThemeSettings.jsx 會加 data-instant，這裡把進出場與退場延遲都拿掉，直接出現、直接收起。
+   放在檔尾、選擇器多一層 .note-dropdown-wrap，才蓋得過上面 @supports 的彈簧與 hover 展開規則。 */
+.note-dropdown-wrap .dropdown-content[data-instant],
+.theme-menu-wrap .theme-panel[data-instant] {
+    transition: none;
 }

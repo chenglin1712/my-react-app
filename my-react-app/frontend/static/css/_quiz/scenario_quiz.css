@@ -144,6 +144,13 @@
   }
 }
 
+/* 稽核 D2-01：減少動態時 hover 不位移 */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: reduce) {
+  .scenario-quiz-option:hover:not([aria-disabled="true"]) {
+    transform: none;
+  }
+}
+
 .scenario-quiz-option:active:not([aria-disabled="true"]) {
   transform: scale(0.97);
 }

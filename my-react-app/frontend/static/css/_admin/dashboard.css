@@ -42,6 +42,13 @@
   }
 }
 
+/* 稽核 D2-01：減少動態時 hover 不位移（全域規則只壓時長，transform 終態仍會跳位） */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: reduce) {
+  .admin-stat-link:hover {
+      transform: none;
+  }
+}
+
 .admin-stat-icon {
     display: grid;
     flex: 0 0 42px;

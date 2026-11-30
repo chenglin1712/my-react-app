@@ -28,6 +28,15 @@ const SearchSpotlight = ({ query, setQuery, handleSearch, loading, selectedTribe
     ? [...recents.map((name) => ({ name, kind: 'recent' })), { name: '清除最近搜尋', gloss: '只存在這部裝置', kind: 'clear' }]
     : suggestions;
   const open = focused && !composing && dismissedQuery !== query && options.length > 0;
+  // 稽核 D2-09：清單只在「這次聚焦後第一次開啟」時播進場。輸入法組字會讓清單反覆隱藏再顯示，
+  // 再顯示時加 data-instant 讓它直接出現；失去焦點才重置。用「渲染中比對上一次 open」記錄，
+  // 開啟期間 instant 保持不變，進場動畫才不會被中途取消。
+  const [listMode, setListMode] = useState({ open: false, played: false, instant: false });
+  if (open !== listMode.open) {
+    setListMode(open
+      ? { open: true, played: true, instant: listMode.played }
+      : { ...listMode, open: false });
+  }
   const optionId = (i) => `${listId}-opt-${i}`;
 
   const submit = (keyword) => {
@@ -103,7 +112,7 @@ const SearchSpotlight = ({ query, setQuery, handleSearch, loading, selectedTribe
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
           onFocus={() => { setRecents(loadRecentSearches()); setFocused(true); }}
-          onBlur={() => setFocused(false)}
+          onBlur={() => { setFocused(false); setListMode((m) => ({ ...m, played: false })); }}
           onKeyDown={onKeyDown}
         />
         <button type="button" className="spotlight-go" onClick={() => submit()} disabled={loading}>
@@ -116,6 +125,7 @@ const SearchSpotlight = ({ query, setQuery, handleSearch, loading, selectedTribe
         aria-label={showRecents ? '最近搜尋' : '查詢建議'}
         className="spotlight-list"
         hidden={!open}
+        data-instant={listMode.instant || undefined}
         onMouseDown={(e) => e.preventDefault()}
       >
         {open && options.map((item, i) => (

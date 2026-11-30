@@ -3,23 +3,37 @@
   position: sticky;
   top: 6rem;
   align-self: start;
-  height: min(70dvh, 640px);
+  /* 稽核 MAIN-02：26 顆字母每顆至少 24px，矮螢幕時整列比 70dvh 高、跟著頁面捲動，不再壓到 24px 以下 */
+  min-height: min(70dvh, 640px);
   width: var(--yy-control-md);
 }
 
 .alpha-list {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  min-height: inherit;
   /* 手指在上面滑動時不要帶動整頁捲動 */
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
+/* 稽核 MAIN-02 驗證修正：26 顆 × 24px ＋ 上方 6rem 貼齊距離約 730px；視窗更矮時 sticky 的列會比視窗高，
+   又有 touch-action: none，底部字母會看得到卻點不到、也捲不出來。矮視窗改成不貼齊、跟著頁面捲動，
+   並讓手指回到可以捲動頁面（pan-y）；列高不變，每顆仍是 24px 以上，滑動選字母在視窗夠高時才用 touch-action: none。 */
+@media (max-height: 760px) {
+  .alpha-rail {
+    position: static;
+  }
+
+  .alpha-list {
+    touch-action: pan-y;
+  }
+}
+
 .alpha-btn {
-  flex: 1 1 0;
-  min-height: 0;
+  flex: 1 0 24px;
+  min-height: 24px;
   width: var(--yy-control-md);
   padding: 0;
   border: 0;
