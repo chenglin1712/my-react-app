@@ -15,7 +15,7 @@
     z-index: var(--yy-z-popover);
     max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
     padding: 12px 18px;
-    background: var(--yy-ink);
+    background: var(--yy-ink-on-light); /* 稽核 D1-07：墨底米白字的橫幅，深色模式不跟 --yy-ink 變亮 */
     color: var(--yy-cream);
     border: var(--yy-border-width) solid var(--yy-gold);
     border-radius: var(--yy-radius-panel);

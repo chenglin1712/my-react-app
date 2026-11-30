@@ -26,6 +26,7 @@ const HomeStory = ({ skipTo = "#home-topics", kicker = STORY_KICKER, steps = STO
     const sectionRef = useRef(null);
     const stageRef = useRef(null);
     const cueRef = useRef(null);
+    const progressRef = useRef(null);
     const endRef = useRef(null);
     const count = steps.length;
     const [step, setStep] = useState(0);
@@ -48,8 +49,9 @@ const HomeStory = ({ skipTo = "#home-topics", kicker = STORY_KICKER, steps = STO
             const rect = section.getBoundingClientRect();
             const p = storyProgress({ sectionTop: rect.top, sectionHeight: rect.height, stageHeight: stage.offsetHeight });
             setStep(stepForProgress(p, count));
-            // 進度條與提示用 CSS 變數直接寫在元素上，不經過 React 重繪
-            stage.style.setProperty("--story-f", (p * count).toFixed(3));
+            // 進度條與提示用 CSS 變數直接寫在元素上，不經過 React 重繪。
+            // D2-12：--story-f 只寫在進度條容器（唯一讀它的地方），不寫在舞台，免得整個子樹每幀重算樣式
+            progressRef.current?.style.setProperty("--story-f", (p * count).toFixed(3));
             if (cueRef.current) {
                 cueRef.current.style.setProperty("--story-p", p.toFixed(3));
                 cueRef.current.dataset.done = p > 0.92 ? "true" : "false";
@@ -94,7 +96,7 @@ const HomeStory = ({ skipTo = "#home-topics", kicker = STORY_KICKER, steps = STO
         <section className="home-story" ref={sectionRef} aria-label={kicker} data-count={count} style={{ "--story-n": count }}>
             <div className="home-story__stage" ref={stageRef}>
                 <div className="home-story__art" aria-hidden="true">
-                    <div className="home-story__progress">
+                    <div className="home-story__progress" ref={progressRef}>
                         {steps.map((s, i) => <i key={`${i}-${s.title}`}><b style={{ "--i": i }} /></i>)}
                     </div>
                     {steps.map((s, i) => (

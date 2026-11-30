@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import ToastHost from './ToastHost';
 import { showToast, resetToasts, MAX_TOASTS } from '@utils/toast';
 
@@ -87,5 +87,24 @@ describe('ToastHost（P1-6）', () => {
     expect(screen.queryByText('訊息2')).toBeNull();
     expect(screen.getByText('訊息5')).toBeInTheDocument();
     expect(document.querySelectorAll('.yy-toast')).toHaveLength(MAX_TOASTS);
+  });
+});
+
+// 稽核 D2-17：每則包在負責高度過渡的 .yy-toast-slot 裡；退場時 slot 與 toast 一起標 is-leaving，播完才移除
+describe('ToastHost 的補位過渡（稽核 D2-17）', () => {
+  test('每則 toast 外面都有 .yy-toast-slot；關閉時 slot 先標 is-leaving，160ms 後才移除', () => {
+    window.matchMedia = vi.fn().mockImplementation((q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
+    render(<ToastHost />);
+    act(() => { showToast({ message: '第一則' }); showToast({ message: '第二則' }); });
+    const slots = document.querySelectorAll('.yy-toasts > .yy-toast-slot');
+    expect(slots).toHaveLength(2);
+    slots.forEach((slot) => expect(slot.firstElementChild).toHaveClass('yy-toast'));
+    fireEvent.click(within(slots[0]).getByRole('button', { name: '關閉提示' }));
+    expect(slots[0]).toHaveClass('is-leaving');
+    expect(slots[0].firstElementChild).toHaveClass('is-leaving');
+    expect(slots[1]).not.toHaveClass('is-leaving');
+    act(() => { vi.advanceTimersByTime(170); });
+    expect(screen.queryByText('第一則')).toBeNull();
+    expect(screen.getByText('第二則')).toBeInTheDocument();
   });
 });

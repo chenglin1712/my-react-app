@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import useSheetSwipeDismiss, {
-    MAX_OVERSCROLL, SNAP_MS, VELOCITY_DISMISS, dampedOffset, shouldDismiss,
+    DISMISS_MAX_MS, DISMISS_MIN_MS, MAX_OVERSCROLL, SNAP_MS, VELOCITY_DISMISS, VELOCITY_WINDOW_MS,
+    dampedOffset, dismissDuration, releaseVelocity, shouldDismiss, undampOffset,
 } from './useSheetSwipeDismiss';
 
 // jsdom 沒有 PointerEvent：補一個最小版，clientY、pointerId、pointerType、isPrimary 才讀得到
@@ -89,7 +90,8 @@ describe('手勢', () => {
         touch(grip, 'pointerup', 150);
         expect(onDismiss).toHaveBeenCalledTimes(1);
         expect(sheet.style.transform).toBe('translateY(100%)');
-        act(() => { vi.advanceTimersByTime(SNAP_MS * 2 + 1); });
+        // 稽核 D2-15：收回時長依放手速度計算（最長 DISMISS_MAX_MS），清理時間跟著放寬
+        act(() => { vi.advanceTimersByTime(DISMISS_MAX_MS * 2 + 1); });
         expect(sheet.style.transform).toBe('');
         expect(onDismiss).toHaveBeenCalledTimes(1);
     });
@@ -186,5 +188,123 @@ describe('手勢', () => {
         unmount();
         expect(() => act(() => { vi.advanceTimersByTime(SNAP_MS * 4); })).not.toThrow();
         expect(onDismiss).toHaveBeenCalledTimes(1);
+    });
+});
+
+// 稽核 D2-15：放手速度只看最近幾幀、收回時長做速度交接、回彈途中重新抓取從畫面位置接手
+describe('放手速度與重新抓取（稽核 D2-15）', () => {
+    test('releaseVelocity 只看最近 VELOCITY_WINDOW_MS 的移動；放手前停住太久速度是 0', () => {
+        const samples = [{ t: 0, y: 0 }, { t: 2000, y: 50 }, { t: 2040, y: 90 }];
+        expect(releaseVelocity(samples, 2040)).toBeCloseTo(1, 5);
+        expect(releaseVelocity([{ t: 0, y: 0 }, { t: 50, y: 60 }], 50 + VELOCITY_WINDOW_MS + 1)).toBe(0);
+        expect(Number.isNaN(releaseVelocity([{ t: 0, y: 0 }], 10))).toBe(true);
+    });
+
+    test('shouldDismiss 有傳放手速度時用它，不用整段平均', () => {
+        expect(shouldDismiss({ dy: 90, elapsed: 2040, height: 600 })).toBe(false); // 平均 0.044
+        expect(shouldDismiss({ dy: 90, elapsed: 2040, height: 600, velocity: 1 })).toBe(true);
+        expect(shouldDismiss({ dy: 90, elapsed: 40, height: 600, velocity: 0 })).toBe(false);
+    });
+
+    test('收回時長 = 剩下距離 ÷ 速度，夾在 150 到 300ms；沒有速度用 SNAP_MS', () => {
+        expect(dismissDuration({ remaining: 500, velocity: 2 })).toBe(250);
+        expect(dismissDuration({ remaining: 500, velocity: 100 })).toBe(DISMISS_MIN_MS);
+        expect(dismissDuration({ remaining: 500, velocity: 0.2 })).toBe(DISMISS_MAX_MS);
+        expect(dismissDuration({ remaining: 500, velocity: Number.NaN })).toBe(SNAP_MS);
+    });
+
+    test('undampOffset 是 dampedOffset 的反函數', () => {
+        [-30, -5, 0, 40].forEach((dy) => expect(undampOffset(dampedOffset(dy))).toBeCloseTo(dy, 6));
+    });
+
+    test('先慢慢拖、最後快速一甩：算輕彈並關閉，收回時長依速度縮短', () => {
+        const { grip, sheet, onDismiss } = setup();
+        touch(grip, 'pointerdown', 100);
+        now += 2000;
+        touch(grip, 'pointermove', 150);
+        now += 40;
+        touch(grip, 'pointermove', 190);
+        touch(grip, 'pointerup', 190);
+        expect(onDismiss).toHaveBeenCalledTimes(1);
+        // (600 − 90) ÷ 1 px/ms = 510 → 夾到上限 300；比舊的固定 220 長也合理（手指並不算極快）
+        expect(sheet.style.transition).toBe(`transform ${DISMISS_MAX_MS}ms var(--ease-out)`);
+    });
+
+    test('甩得很快：收回時長取下限 150ms', () => {
+        const { grip, sheet } = setup();
+        touch(grip, 'pointerdown', 100);
+        now += 10;
+        touch(grip, 'pointermove', 140);
+        touch(grip, 'pointerup', 140);
+        expect(sheet.style.transition).toBe(`transform ${DISMISS_MIN_MS}ms var(--ease-out)`);
+    });
+
+    test('回彈途中重新按住：從畫面上的位置接手，不跳回原位', () => {
+        vi.useFakeTimers();
+        const { grip, sheet, onDismiss } = setup();
+        touch(grip, 'pointerdown', 100);
+        now += 2000;
+        touch(grip, 'pointermove', 160);
+        touch(grip, 'pointerup', 160);
+        expect(sheet.style.transition).toContain(`${SNAP_MS}ms`); // 回彈進行中
+        const real = window.getComputedStyle;
+        vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => (el === sheet ? { transform: 'matrix(1, 0, 0, 1, 0, 30)' } : real(el)));
+        now += 50;
+        touch(grip, 'pointerdown', 300);
+        expect(sheet.style.transition).toBe('none');
+        expect(sheet.style.transform).toBe('translateY(30px)');
+        now += 50;
+        touch(grip, 'pointermove', 310);
+        expect(sheet.style.transform).toBe('translateY(40px)');
+        // 舊回彈的計時器到期也不能把這次拖動的狀態清掉
+        act(() => { vi.advanceTimersByTime(SNAP_MS + 10); });
+        expect(sheet.style.transition).toBe('none');
+        expect(onDismiss).not.toHaveBeenCalled();
+    });
+
+    // 稽核 D2-15 驗證修正：承接位移後原地放手，不能把承接量當成速度
+    test('回彈到約 30px 時按住 50ms 後原地放手：不關閉', () => {
+        vi.useFakeTimers();
+        const { grip, sheet, onDismiss } = setup();
+        touch(grip, 'pointerdown', 100);
+        now += 2000;
+        touch(grip, 'pointermove', 160);
+        touch(grip, 'pointerup', 160);
+        const real = window.getComputedStyle;
+        vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => (el === sheet ? { transform: 'matrix(1, 0, 0, 1, 0, 30)' } : real(el)));
+        now += 50;
+        touch(grip, 'pointerdown', 300);
+        now += 50;
+        touch(grip, 'pointerup', 300);
+        expect(onDismiss).not.toHaveBeenCalled();
+    });
+
+    test('shouldDismiss：承接位移不算速度；速度為 NaN 且沒移動視為 0；正常輕彈與長距離拖曳照關', () => {
+        expect(shouldDismiss({ dy: 30, elapsed: 50, height: 600, velocity: Number.NaN, startDy: 30 })).toBe(false);
+        expect(shouldDismiss({ dy: 30, elapsed: 0, height: 600, velocity: Number.NaN, startDy: 30 })).toBe(false);
+        expect(shouldDismiss({ dy: 70, elapsed: 50, height: 600, velocity: Number.NaN, startDy: 30 })).toBe(true); // 實際移動 40px / 50ms
+        expect(shouldDismiss({ dy: 40, elapsed: 50, height: 600 })).toBe(true);
+        expect(shouldDismiss({ dy: 250, elapsed: 5000, height: 600, startDy: 30 })).toBe(true);
+    });
+
+    test('從原位快速輕彈與長距離拖曳仍然關閉', () => {
+        const a = setup();
+        touch(a.grip, 'pointerdown', 100);
+        now += 30;
+        touch(a.grip, 'pointermove', 150);
+        touch(a.grip, 'pointerup', 150);
+        expect(a.onDismiss).toHaveBeenCalledTimes(1);
+    });
+
+    test('已判定關閉、正在收回時再按住：不接手', () => {
+        const { grip, sheet, onDismiss } = setup();
+        touch(grip, 'pointerdown', 100);
+        now += 20;
+        touch(grip, 'pointermove', 160);
+        touch(grip, 'pointerup', 160);
+        expect(onDismiss).toHaveBeenCalledTimes(1);
+        touch(grip, 'pointerdown', 300);
+        touch(grip, 'pointermove', 320);
+        expect(sheet.style.transform).toBe('translateY(100%)');
     });
 });

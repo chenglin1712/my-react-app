@@ -189,8 +189,9 @@ a.exam-link:focus-visible {
     color: color-mix(in srgb, var(--yy-calm-block-on) 78%, var(--yy-calm-block));
 }
 
+/* D1-03：過期日期原本混到 75% 只有 3.24:1；改用原色（4.51:1），過期改靠「已結束」文字與標題的混色表達 */
 .exam-card[data-state="past"] .exam-date {
-    color: color-mix(in srgb, var(--yy-calm-block-accent) 75%, var(--yy-calm-block));
+    color: var(--yy-calm-block-accent);
 }
 
 .exam-note {

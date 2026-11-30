@@ -99,7 +99,8 @@
     transform: translateY(24px) scale(0.94);
 }
 
-/* 進度條（一步一段）：貼在左側上緣，填滿用 scaleX（只動 transform），第幾段由 --story-f 減去自己的序號決定 */
+/* 進度條（一步一段）：貼在左側上緣，填滿用 scaleX（只動 transform），第幾段由 --story-f 減去自己的序號決定。
+   D2-12：--story-f 只寫在這個元素上（HomeStory.jsx 的 progressRef），不寫在整個舞台，避免每次捲動讓整棵子樹重算樣式 */
 .home-story__progress {
     position: absolute;
     top: 22px;
@@ -169,8 +170,8 @@
     align-items: baseline;
     padding: 12px 14px;
     border-radius: var(--yy-radius-panel);
-    opacity: 0.6; /* 不是目前這一步：退到後面，但仍維持大字 3:1 以上的對比 */
-    transition: opacity 450ms var(--ease-out), background-color 450ms var(--ease-out), transform var(--dur-spring) var(--ease-spring);
+    /* D1-09：整步降透明度會把編號（14px 小字）壓到 2.9:1。未啟用步驟改成只退標題（下方 h3／b），編號與說明用顏色降階，維持 4.5:1 */
+    transition: background-color 450ms var(--ease-out), transform var(--dur-spring) var(--ease-spring);
 }
 
 /* 5 步以上：右側清單縮一級，舞台高度不變也放得下（6 步 + 展開的一步 + 小標與連結）。
@@ -202,6 +203,13 @@
     line-height: 1.2;
     letter-spacing: -0.01em;
     color: var(--yy-calm-text);
+    opacity: 0.6; /* 不是目前這一步：標題（大字）退到後面，仍維持 3:1 以上的對比 */
+    transition: opacity 450ms var(--ease-out);
+}
+
+.home-story__step.is-on b,
+.home-story__step.is-on h3 {
+    opacity: 1;
 }
 
 /* 說明預設收起（高度 0），只有目前這一步展開；文字仍在 DOM 裡，報讀器讀得到 */
@@ -217,7 +225,6 @@
 }
 
 .home-story__step.is-on {
-    opacity: 1;
     background: var(--yy-calm-surface);
     box-shadow: var(--yy-elev-2), var(--yy-lit);
     transform: translateX(8px);
@@ -315,7 +322,8 @@
         font-size: 4.75rem;
     }
 
-    .home-story__step {
+    .home-story__step b,
+    .home-story__step h3 {
         opacity: 1;
     }
 
@@ -378,6 +386,8 @@
     .home-story__layer,
     .home-story__glyph,
     .home-story__step,
+    .home-story__step b,
+    .home-story__step h3,
     .home-story__step p,
     .home-story__cue {
         transition: none;

@@ -42,6 +42,11 @@
 @media (hover: hover) and (pointer: fine) {
   .listening-btn-primary:hover:not(:disabled) {
     background: var(--yy-calm-accent);
+  }
+}
+/* D2-01：hover 上浮只在沒有要求減少動態時才有（transform 終態不受全域時長壓縮影響，會瞬間跳位） */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .listening-btn-primary:hover:not(:disabled) {
     transform: translateY(-2px);
   }
 }
@@ -303,5 +308,14 @@
 @media (prefers-reduced-motion: reduce) {
   .listening-play-btn.playing {
     animation: none;
+  }
+}
+
+/* D2-01：減少動態時 hover 不位移、不縮放（全域規則只把時長壓成 0.01ms，transform 終態仍會瞬間跳位） */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: reduce) {
+  .listening-play-btn:hover,
+  .listening-option:hover:not(:disabled),
+  .listening-btn-secondary:hover {
+    transform: none;
   }
 }

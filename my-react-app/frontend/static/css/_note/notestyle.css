@@ -20,6 +20,21 @@
   padding-bottom: 7rem;
 }
 
+/* 稽核 D1-15：編輯頁內容層（頁面清單、標題、編輯區共用）自己留左右邊線與最大寬度。
+   原本 Container fluid 只有 Bootstrap 的 12px，Row 的負 margin 又抵銷掉，清單貼齊視窗左緣，
+   跟導覽列、分享區的留白不一致。900px 是專案統一的斷點。 */
+.note-page .main-container {
+  max-width: 1400px;
+  margin-inline: auto;
+  padding-inline: var(--yy-space-4);
+}
+
+@media (min-width: 900px) {
+  .note-page .main-container {
+    padding-inline: var(--yy-space-7);
+  }
+}
+
 /* ---- 筆記本外框（保留非卡片化需求） ---- */
 .fullscreen-notebook {
   background-color: var(--yy-calm-surface);

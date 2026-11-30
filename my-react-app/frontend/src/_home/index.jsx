@@ -232,6 +232,8 @@ const HomePage = () => {
             {/* 每週學習摘要（#25）：登入且有未關閉的摘要才輸出，其餘情況不佔位置 */}
             <WeeklyDigestCard variant="home" />
 
+            {/* D2-20：第一屏一開始就在畫面內，不包 RevealOnView（等 IntersectionObserver 才淡入會讓內容先是透明、延後 LCP，
+                列印也會空白）；改用一次性的 .yy-fade-up，內容一開始就在、只做 8px 淡入上移。第一屏以下的本期專題仍用捲到才進場。 */}
             {/* 第一屏：宣傳影片、活動消息、族語認證公告並排（1100px 以上），較窄的螢幕直向堆疊。
                 欄寬比 5:4:3，缺的區塊不佔欄，剩下的重新分配；三塊都沒有就不輸出這一層。 */}
             {firstScreenColumns.length > 0 && (
@@ -240,13 +242,13 @@ const HomePage = () => {
                     style={{ "--home-first-cols": firstScreenColumns.map((fr) => `minmax(0, ${fr}fr)`).join(" ") }}
                 >
                     {hasLead && (
-                        <RevealOnView className="home-first__lead">
+                        <div className="home-first__lead yy-fade-up">
                             {leadMedia}
                             <HomeIntro title={tagline} lede={HOME_LEDE} />
-                        </RevealOnView>
+                        </div>
                     )}
                     {homepageConfig.show_news_section && (
-                        <RevealOnView delay={70}>
+                        <div className="yy-fade-up" style={{ animationDelay: "70ms" }}>
                             <News
                                 withImage={newsWithImage}
                                 withoutImage={newsWithoutImage}
@@ -254,15 +256,15 @@ const HomePage = () => {
                                 error={newsError}
                                 onRetry={() => setReloadKey((n) => n + 1)}
                             />
-                        </RevealOnView>
+                        </div>
                     )}
                     {homepageConfig.show_calendar_section && (
-                        <RevealOnView delay={140}><CertificationSection
+                        <div className="yy-fade-up" style={{ animationDelay: "140ms" }}><CertificationSection
                                 schedule={examSchedule}
                                 loading={scheduleLoading}
                                 error={scheduleError}
                                 onRetry={() => setScheduleReloadKey((n) => n + 1)}
-                            /></RevealOnView>
+                            /></div>
                     )}
                 </div>
             )}

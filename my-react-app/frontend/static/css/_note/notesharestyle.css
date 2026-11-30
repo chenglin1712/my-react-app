@@ -309,10 +309,20 @@
   transform: translate(-50%, calc(var(--ns-pull, 0px) - 100%));
 }
 
-.ns-pull.is-active { opacity: 1; }
-.ns-pull.is-ready { background: var(--yy-calm-info-bg); border-color: var(--yy-calm-accent); }
+/* 稽核 D2-19：狀態由 usePullToRefresh 直接寫 data-state（idle／pulling／ready／refreshing）。
+   拖動中位置跟手、不加過場；放手後（refreshing 與回到 idle）才用 token 時長回彈與淡出。 */
+.ns-pull[data-state="pulling"],
+.ns-pull[data-state="ready"],
+.ns-pull[data-state="refreshing"] { opacity: 1; }
+.ns-pull[data-state="ready"],
+.ns-pull[data-state="refreshing"] { background: var(--yy-calm-info-bg); border-color: var(--yy-calm-accent); }
 .ns-pull:empty { display: none; }
+.ns-pull[data-state="idle"],
+.ns-pull[data-state="refreshing"] {
+  transition: opacity var(--dur-overlay-out) var(--ease-out), transform var(--dur-base) var(--ease-out);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .ns-pull { transform: translate(-50%, 0); }
+  .ns-pull[data-state] { transition: none; }
 }

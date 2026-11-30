@@ -39,6 +39,8 @@ export function ThemeRadioGroup({ className = "" }) {
 /** 桌面導覽列右側的「顯示設定」按鈕與浮動面板；功能旗標沒開（S10 前）時整個不顯示 */
 export function ThemeMenu() {
   const [open, setOpen] = useState(false);
+  // 稽核 D2-10：鍵盤開關（click 的 detail 為 0、或 Escape）時面板直接出現與收起，不播進出場
+  const [instant, setInstant] = useState(false);
   const wrapRef = useRef(null);
   const triggerRef = useRef(null);
   const panelId = useId();
@@ -49,7 +51,10 @@ export function ThemeMenu() {
   useEffect(() => {
     if (!open) return undefined;
     const closeIfOutside = (e) => {
-      if (!wrapRef.current?.contains(e.target)) setOpen(false);
+      if (wrapRef.current?.contains(e.target)) return;
+      // 點外面是滑鼠，照常淡出；Tab 出去（focusin）是鍵盤，直接收起
+      setInstant(e.type === "focusin");
+      setOpen(false);
     };
     document.addEventListener("pointerdown", closeIfOutside);
     document.addEventListener("focusin", closeIfOutside);
@@ -67,6 +72,7 @@ export function ThemeMenu() {
       className="theme-menu-wrap"
       onKeyDown={(e) => {
         if (e.key === "Escape" && open) {
+          setInstant(true);
           setOpen(false);
           triggerRef.current?.focus();
         }
@@ -79,12 +85,12 @@ export function ThemeMenu() {
         aria-label="顯示設定"
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={() => setOpen(!open)}
+        onClick={(e) => { setInstant(e.detail === 0); setOpen(!open); }}
       >
         <SunMoon size={20} />
       </button>
       {/* 收合動畫的 120ms 內 visibility 還沒切換，用 inert 讓透明的選項立刻不能被 Tab 聚焦或點到 */}
-      <div id={panelId} className={`theme-panel${open ? " active" : ""}`} inert={!open}>
+      <div id={panelId} className={`theme-panel${open ? " active" : ""}`} inert={!open} data-instant={instant ? "" : undefined}>
         <ThemeRadioGroup />
       </div>
     </div>

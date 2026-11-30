@@ -4,6 +4,7 @@ import { useFocusTrap } from "@hooks/useFocusTrap";
 import { useOnlineStatus } from "@hooks/useOnlineStatus";
 import OfflineNotice from "@components/ui/OfflineNotice";
 import { isBlankNote } from "../sync/noteSyncCore";
+import { readableNoteInk } from "../noteInkContrast";
 
 const REPORT_REASONS = [
   { value: "inappropriate", label: "不當內容" },
@@ -58,7 +59,8 @@ export default function NoteModal({ note, canLike, iLike, canDelete, onToggleLik
   // 分享筆記是別人寫的，圖片只收 Cloudinary 與內嵌圖，擋掉外部追蹤圖（稽核 FE-1）
   const safePages = useMemo(() => pages.map((pg) => {
     const safeHtml = sanitizeNoteHtml(typeof pg.content === "string" ? pg.content : "", { strictImages: true });
-    return { safeHtml, blank: isBlankNote({ title: "", content: safeHtml }) };
+    // 稽核 D1-11：空白判斷用消毒後的內容；顯示用的另算（對比不足的舊文字色改主文字色，不改存檔）
+    return { safeHtml: readableNoteInk(safeHtml), blank: isBlankNote({ title: "", content: safeHtml }) };
   }), [pages]);
   const modalTitleId = "note-modal-title";
 

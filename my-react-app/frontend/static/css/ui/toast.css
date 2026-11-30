@@ -1,4 +1,7 @@
-/* 前台共用 toast（P1-6）。進場沿用浮層的 220ms 彈出，退場 160ms；從 scale(.94) 起、不從 0 起。 */
+/* 前台共用 toast（P1-6）。進場沿用浮層的 220ms 彈出，退場 160ms；從 scale(.94) 起、不從 0 起。
+   稽核 D2-17：改用 transition（可中途反轉）加 @starting-style 進場，不再用 keyframes；
+   每則包在 .yy-toast-slot 裡，slot 用 grid-template-rows 0fr⇄1fr 過渡高度、margin-top 過渡間距，
+   新增時上面的往上推、移除時下面的往下補，都是平順位移。不支援 @starting-style 的瀏覽器直接出現，退場照常。 */
 .yy-toasts {
   position: fixed;
   left: 50%;
@@ -7,9 +10,29 @@
   transform: translateX(-50%);
   z-index: var(--yy-z-toast);
   display: grid;
-  gap: var(--yy-space-2);
   width: min(440px, calc(100vw - 2 * var(--yy-space-4)));
   pointer-events: none;
+}
+/* 間距不用 gap：gap 不能過渡，最後一則收起時會跳一下。每個 slot 自己帶上方間距，退場時一起收成 0 */
+.yy-toast-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-top: var(--yy-space-2);
+  transition:
+    grid-template-rows var(--dur-overlay-in) var(--ease-out),
+    margin-top var(--dur-overlay-in) var(--ease-out);
+}
+.yy-toast-slot.is-leaving {
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  overflow: hidden; /* 收高度時裁掉內容；陰影在退場的淡出期間被裁掉沒關係 */
+  transition-duration: var(--dur-overlay-out);
+}
+@starting-style {
+  .yy-toast-slot {
+    grid-template-rows: 0fr;
+    margin-top: 0;
+  }
 }
 .yy-toast {
   pointer-events: auto;
@@ -22,10 +45,21 @@
   border-radius: var(--yy-radius-control);
   box-shadow: var(--yy-elev-3);
   transform-origin: bottom center;
-  animation: yy-pop var(--dur-overlay-in) var(--ease-out) both;
+  min-height: 0; /* slot 收成 0fr 時這一列才縮得下去 */
+  transition:
+    opacity var(--dur-overlay-in) var(--ease-out),
+    transform var(--dur-overlay-in) var(--ease-out);
+}
+@starting-style {
+  .yy-toast {
+    opacity: 0;
+    transform: scale(0.94);
+  }
 }
 .yy-toast.is-leaving {
-  animation: yy-pop-out var(--dur-overlay-out) var(--ease-out) both;
+  opacity: 0;
+  transform: scale(0.96);
+  transition-duration: var(--dur-overlay-out);
 }
 .yy-toast__msg { flex: 1; font-size: var(--yy-text-sm); line-height: 1.5; }
 .yy-toast__action,
@@ -49,5 +83,5 @@
 .yy-toast__action:focus-visible,
 .yy-toast__close:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
-  .yy-toast, .yy-toast.is-leaving { animation: none; }
+  .yy-toast, .yy-toast.is-leaving, .yy-toast-slot, .yy-toast-slot.is-leaving { transition: none; }
 }

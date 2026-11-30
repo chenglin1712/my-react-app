@@ -150,3 +150,37 @@ describe("ThemeMenu（桌面導覽列）", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 });
+
+// 稽核 D2-10：鍵盤開關時面板加 data-instant（CSS 拿掉進出場），滑鼠點擊照常有動態
+describe("ThemeMenu 鍵盤開關不播動畫（稽核 D2-10）", () => {
+  test("Enter／空白鍵（click 的 detail 為 0）開啟：面板有 data-instant；滑鼠點擊開啟：沒有", async () => {
+    const { ThemeMenu } = await load();
+    const user = userEvent.setup();
+    render(<ThemeMenu />);
+    const trigger = screen.getByRole("button", { name: "顯示設定" });
+    const panel = document.getElementById(trigger.getAttribute("aria-controls"));
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(panel).toHaveAttribute("data-instant");
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(panel).toHaveAttribute("data-instant");
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(panel).not.toHaveAttribute("data-instant");
+  });
+
+  test("點面板外面（滑鼠）收起：照常淡出，沒有 data-instant", async () => {
+    const { ThemeMenu } = await load();
+    const user = userEvent.setup();
+    render(<ThemeMenu />);
+    const trigger = screen.getByRole("button", { name: "顯示設定" });
+    const panel = document.getElementById(trigger.getAttribute("aria-controls"));
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    await user.click(document.body);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(panel).not.toHaveAttribute("data-instant");
+  });
+});

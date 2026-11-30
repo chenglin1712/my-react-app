@@ -282,6 +282,12 @@
         min-height: var(--yy-control-md);
     }
 
+    /* 稽核 MAIN-03：手機上月份導覽鈕（上月、下月、月份標題）也補到 44px，日期格視覺不變 */
+    .react-calendar__navigation button {
+        min-width: var(--yy-control-md);
+        min-height: var(--yy-control-md);
+    }
+
     .event-input-bar {
         flex-wrap: wrap;
     }

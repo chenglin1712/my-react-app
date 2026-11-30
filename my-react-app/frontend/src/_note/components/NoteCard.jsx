@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { FileText, Heart, User } from "lucide-react";
 import { sanitizeNoteHtml } from "@utils/sanitizeNoteHtml";
+import { readableNoteInk } from "../noteInkContrast";
 import { timeAgo } from "../timeAgo";
 import { firstImageSrc, isCloudinaryUrl, stripImages } from "../noteCover";
 
@@ -16,7 +17,8 @@ export default function NoteCard({ note, isMyTab, isMine, iLike, onOpen, onToggl
     // 兩份都要經過消毒器：封面從消毒後的結果取圖；預覽文字是「先去掉圖片再消毒」，
     // 不在消毒之後再改寫 HTML（改寫過的結果不保證還是安全的）
     return {
-      previewHtml: sanitizeNoteHtml(stripImages(raw), { strictImages: true }),
+      // 稽核 D1-11：消毒之後只換顯示用的文字色（對比不足的舊色改主文字色），存檔資料不動
+      previewHtml: readableNoteInk(sanitizeNoteHtml(stripImages(raw), { strictImages: true })),
       // 優先用分享時存的 image 欄位（preview 會先去掉圖片，所以新分享的筆記封面只能靠它）；舊資料才從 preview 找（FE6-08）
       coverSrc: (isCloudinaryUrl(note.image) ? note.image : null)
         ?? firstImageSrc(sanitizeNoteHtml(raw, { strictImages: true })),

@@ -48,7 +48,8 @@
     transition: transform .15s ease;
 }
 
-@media (hover: hover) and (pointer: fine) {
+/* D2-01：hover 上浮只在沒有要求減少動態時才有 */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .level-card:not(.disabled):hover {
       transform: translateY(-2px);
   }

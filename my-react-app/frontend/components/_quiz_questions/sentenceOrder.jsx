@@ -20,7 +20,10 @@ import useAuthorizedAudioPlayback from "../../hooks/useAuthorizedAudioPlayback";
 import { playCorrectSound } from "../../utils/correctSound";
 import { announce } from "@utils/announce";
 
-const MOVE_ANIMATION_MS = 400;
+// 稽核 D2-07：單詞在單詞庫與答案區之間點選移動時會卸載再重建（不同父節點），新元素沒有起始狀態，
+// 原本寫死 0.4 秒、作用在所有屬性的過場與移動計時器根本播不出來（而且專案禁用 transition: all），已移除。
+// 拖曳與重新排序的位移動畫維持用 dnd-kit 給的 transition，沒給時用 token 時長；減少動態時不播。
+const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
 // 滑鼠與觸控要真的拖過這個距離才算拖曳；沒拖動就是點選（移動單詞）
 const DRAG_ACTIVATION_DISTANCE_PX = 5;
 
@@ -34,17 +37,13 @@ const DRAG_ACTIVATION_DISTANCE_PX = 5;
 //   - 有發音的單詞旁邊有明確的喇叭按鈕
 // 拖曳仍保留給滑鼠與觸控；不使用 dnd-kit 的 KeyboardSensor，因為它會佔用 Enter／Space，
 // 跟「按一下移動單詞」衝突。（審查項 P1-4）
-function SortableWord({ id, word, audio, inZone, onClickWord, onPlayAudio, onShift, isMoving }) {
+function SortableWord({ id, word, audio, inZone, onClickWord, onPlayAudio, onShift }) {
   const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id });
 
   const style = {
     transform: CSS.Transform.toString(transform),
-    transition: isDragging
-      ? "transform 0.2s ease"
-      : isMoving
-      ? "all 0.4s ease"
-      : transition || "transform 0.2s ease",
+    transition: reducedMotion() ? "none" : (transition || "transform var(--dur-base) var(--ease-out)"),
     zIndex: isDragging ? 999 : "auto",
     opacity: isDragging ? 0.8 : 1,
   };
@@ -69,7 +68,7 @@ function SortableWord({ id, word, audio, inZone, onClickWord, onPlayAudio, onShi
         {...listeners}
         onClick={(event) => onClickWord(id, event.detail > 0)}
         onKeyDown={handleKeyDown}
-        className="custom-btn cursor-pointer active:scale-105 transition-transform"
+        className="custom-btn cursor-pointer"
       >
         {word}
       </button>
@@ -88,14 +87,16 @@ function SortableWord({ id, word, audio, inZone, onClickWord, onPlayAudio, onShi
 }
 
 // 可放置區域元件
+// 稽核 D2-08：isOver 只換邊框與底色，不縮放（縮放會連同碰撞範圍一起變，邊緣會反覆切換 isOver）；
+// 按壓回饋由 .custom-btn:active 的縮小負責，不再用 Tailwind 的放大按壓類別（放大，跟全站按壓方向相反）。
 function DroppableArea({ id, children, label }) {
   const { setNodeRef, isOver } = useDroppable({ id });
 
   return (
     <div
       ref={setNodeRef}
-      className={`min-h-[60px] border-2 rounded-lg p-4 mb-6 flex flex-wrap justify-center items-center gap-2 transition ${
-        isOver ? "border-(color:--yy-red) bg-(--yy-warning-bg) scale-105" : "border-(color:--yy-text-muted) border-dashed"
+      className={`min-h-[60px] border-2 rounded-lg p-4 mb-6 flex flex-wrap justify-center items-center gap-2 ${
+        isOver ? "border-(color:--yy-red) bg-(--yy-warning-bg)" : "border-(color:--yy-text-muted) border-dashed"
       }`}
     >
       {children && children.length > 0 ? children : <p style={{ color: "var(--yy-text-muted)" }}>{label}</p>}
@@ -119,7 +120,6 @@ export default function SentenceOrder({ question, _selected, checked, onSelect, 
 
   const [bank, setBank] = useState(() => tokens.map((t) => t.id));
   const [zone, setZone] = useState([]);
-  const [movingWordId, setMovingWordId] = useState(null);
   const { playAudio, stopAudio } = useAuthorizedAudioPlayback();
 
   // 鍵盤把單詞在單詞庫與答案區之間移動時，它會被卸載再重建，焦點會掉到 body；
@@ -161,14 +161,9 @@ export default function SentenceOrder({ question, _selected, checked, onSelect, 
   };
 
   // 點選（或 Enter／Space）：把單詞在單詞庫與答案區之間移動
-  // fromPointer=false 代表是鍵盤觸發：鍵盤動作會反覆做，不加移動動畫
+  // fromPointer=false 代表是鍵盤觸發：移動後要把焦點還給那個單詞
   const handleClickWord = (id, fromPointer = true) => {
     if (checked) return;
-    if (fromPointer) {
-      setMovingWordId(id); // 標記動畫
-      setTimeout(() => setMovingWordId(null), MOVE_ANIMATION_MS); // 動畫結束清除
-    }
-
     if (!fromPointer) refocusIdRef.current = id;
     const word = tokenById[id].word;
     if (bank.includes(id)) {
@@ -260,7 +255,6 @@ export default function SentenceOrder({ question, _selected, checked, onSelect, 
                   inZone
                   onShift={handleShiftWord}
                   onPlayAudio={handlePlayWordAudio}
-                  isMoving={movingWordId === id}
                 />
               );
             })}
@@ -284,7 +278,6 @@ export default function SentenceOrder({ question, _selected, checked, onSelect, 
                   inZone={false}
                   onShift={handleShiftWord}
                   onPlayAudio={handlePlayWordAudio}
-                  isMoving={movingWordId === id}
                 />
               );
             })}

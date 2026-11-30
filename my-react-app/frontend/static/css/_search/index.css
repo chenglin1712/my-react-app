@@ -198,6 +198,11 @@
   animation: spotlight-in var(--dur-overlay-in) var(--ease-out);
 }
 
+/* 稽核 D2-09：只在這次聚焦後第一次開啟時播進場；組字結束或選項更新後再顯示不重播 */
+.spotlight-list[data-instant] {
+  animation: none;
+}
+
 @keyframes spotlight-in {
   from {
     opacity: 0;

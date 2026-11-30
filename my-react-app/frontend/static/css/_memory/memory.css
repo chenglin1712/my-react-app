@@ -35,6 +35,13 @@
     color: var(--yy-calm-text-sub);
 }
 
+/* 稽核 MAIN-04：獨立成行的說明連結加大可點區域（padding 與負 margin 抵銷，行高不變） */
+.memory-muted a {
+    display: inline-block;
+    padding-block: 10px;
+    margin-block: -10px;
+}
+
 .memory-details {
     margin: 0 0 16px;
     line-height: 1.7;
@@ -77,8 +84,9 @@
 }
 
 .memory-check input {
-    width: 22px;
-    height: 22px;
+    /* 稽核 MAIN-04：核取方塊至少 24px（WCAG 2.5.8）；整個 label 本來就有 44px 高 */
+    width: 24px;
+    height: 24px;
     margin-top: 1px;
     flex-shrink: 0;
     accent-color: var(--yy-calm-accent);

@@ -15,6 +15,8 @@
   pointer-events: none; /* 純裝飾，點選與游標都交給外面的卡片 */
   border-radius: var(--yy-radius-panel);
   background: var(--yy-calm-tint-copper-1);
+  /* 稽核 D2-06：重繪與版面計算限制在封面自己的範圍內，玻璃模糊重算時不會波及整張卡片 */
+  contain: layout paint;
   transition: --lx 260ms var(--ease-out), --ly 260ms var(--ease-out);
   /* 玻璃的亮邊（上亮下暗、細微色散、內側暗角）與隨光源移動的投影，各收成一個 token，designGuard 只放行這兩個 */
   --yy-cover-edge: inset 0 1.5px 0 var(--yy-cover-rim-hi), inset 0 -1.5px 0 var(--yy-cover-rim-lo), inset 1.5px 0 1px -1px var(--yy-cover-disp-a), inset -1.5px 0 1px -1px var(--yy-cover-disp-b), inset 0 -14px 18px -12px var(--yy-cover-inner);
@@ -36,14 +38,20 @@
 .yy-cover__bk i {
   position: absolute;
   border-radius: var(--yy-radius-round);
-  /* 色斑只在載入時慢慢落定一次（約 4 秒，不循環）；超過 5 秒的自動動態需要暫停控制（WCAG 2.2.2），所以不做常駐漂移 */
-  animation: yy-cover-drift 4s var(--ease-out) both;
   opacity: 0.72; /* 色斑壓淡一些：沉穩的站上，封面不能比標題與內容更吵 */
 }
 .yy-cover__bk i:nth-child(1) { left: 6%; top: 12%; width: 46%; aspect-ratio: 1; background: var(--a); }
 .yy-cover__bk i:nth-child(2) { left: 46%; top: 30%; width: 44%; aspect-ratio: 1; background: var(--b); animation-delay: 80ms; }
 .yy-cover__bk i:nth-child(3) { left: 24%; top: 58%; width: 36%; aspect-ratio: 1; background: var(--c); animation-delay: 160ms; }
 .yy-cover__bk i:nth-child(4) { left: 62%; top: -6%; width: 30%; aspect-ratio: 1; background: var(--d); animation-delay: 240ms; }
+/* 色斑只在載入時慢慢落定一次（不循環）；超過 5 秒的自動動態需要暫停控制（WCAG 2.2.2），所以不做常駐漂移。
+   稽核 D2-06：色斑在毛玻璃底下移動，玻璃的模糊每一幀都要重算，所以只在有滑鼠的裝置（多半是桌機）播，
+   時長由 4 秒縮到 1.2 秒；觸控裝置（低階手機成本最高）與減少動態直接是終態。 */
+@media (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .yy-cover__bk i {
+    animation: yy-cover-drift 1.2s var(--ease-out) both;
+  }
+}
 @keyframes yy-cover-drift {
   from { translate: -5% -4%; }
   to { translate: 0 0; }
@@ -74,14 +82,15 @@
 .yy-cover__gl--p, .yy-cover__gl--p::before { border-radius: var(--yy-radius-pill); }
 .yy-cover__gl.is-key { background: color-mix(in srgb, var(--yy-calm-accent) 62%, transparent); }
 
-/* 進場：玻璃從後方、帶一點模糊浮上來，後層先、前層後，只播一次 */
+/* 進場：玻璃從後方浮上來，後層先、前層後，只播一次。
+   稽核 D2-06：不再動畫 filter: blur()（每幀重算濾鏡，疊在 backdrop-filter 上成本加倍），只用 opacity 與 transform */
 .yy-cover--enter .yy-cover__gl {
   animation: yy-cover-form 560ms var(--ease-out) both;
   animation-delay: calc(var(--i) * 90ms);
 }
 @keyframes yy-cover-form {
-  from { opacity: 0; filter: blur(8px); transform: translateY(12px) scale(0.94); }
-  to { opacity: 1; filter: blur(0); transform: none; }
+  from { opacity: 0; transform: translateY(12px) scale(0.94); }
+  to { opacity: 1; transform: none; }
 }
 
 /* 清單用的輕量版：不模糊，玻璃改成較不透明的色塊加亮邊，也沒有漂移與進場 */

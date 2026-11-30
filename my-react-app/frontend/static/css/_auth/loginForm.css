@@ -116,6 +116,11 @@
     font-weight: 700;
     text-decoration: none;
     margin-left: 4px;
+    /* 稽核 MAIN-04：「註冊」連結獨立成行，高度至少 24px；用 padding 加大可點區域、負 margin 抵銷，版面不變 */
+    display: inline-block;
+    min-height: 24px;
+    padding-block: 4px;
+    margin-block: -4px;
 }
 
 @media (hover: hover) and (pointer: fine) {

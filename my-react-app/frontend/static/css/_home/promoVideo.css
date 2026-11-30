@@ -301,3 +301,10 @@
     transition: none;
   }
 }
+
+/* D2-01：減少動態時 hover 不位移、不縮放（全域規則只把時長壓成 0.01ms，transform 終態仍會瞬間跳位） */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: reduce) {
+  .home-promo__frame:hover::before {
+    transform: none;
+  }
+}
