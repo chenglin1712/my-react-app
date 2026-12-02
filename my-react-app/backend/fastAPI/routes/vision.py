@@ -187,7 +187,7 @@ async def _analyze_uploaded_image(file):
     # 都只看副檔名，不會擋下這些檔案，使用者選到就一定會在這裡被 Google
     # Vision 拒絕（Google 的解碼器是對的，錯的是素材本身）。
     #
-    # 与其把「Bad image data.」這種語意不明的 Google 錯誤原樣丟給前端、
+    # 與其把「Bad image data.」這種語意不明的 Google 錯誤原樣丟給前端、
     # 還多花一次付費 API 呼叫，這裡改成呼叫 Google 之前先用 Pillow 本地
     # 驗證能不能解成圖片，解不開就直接擋下來、給使用者看得懂的訊息。
     try:
