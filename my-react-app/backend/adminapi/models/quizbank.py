@@ -225,7 +225,7 @@ class QuizTrueFalseItem(ReviewableContent):
 
     audio_url／image_url 存的是重新上傳到本專案自有 Cloudinary 空間後的網址，
     不是原始的 lokahsu.org.tw 網址——原始網址屬於第三方且來源不保證長期穩定，
-    一次性匯入時就地转存成自己的副本，之後即使對方網站改版或下架也不受影響。
+    一次性匯入時就地轉存成自己的副本，之後即使對方網站改版或下架也不受影響。
     """
     ANSWER_TRUE = 1
     ANSWER_FALSE = 2
