@@ -25,6 +25,9 @@ const DENIED_REASONS = {
 };
 const deniedReasonOf = (err) => (err?.status === 429 ? DENIED_REASONS[err?.data?.code] ?? null : null);
 
+// 判成 closed 後的靜默重查間隔（毫秒）。真的關閉時只多打兩次請求；暫時性誤判則幾秒內自動恢復。
+const CLOSED_RETRY_DELAYS_MS = [2000, 6000];
+
 /**
  * 訪客翻譯試用的額度狀態（C-3）。只有「沒登入的訪客」才需要啟用。
  *
@@ -46,27 +49,55 @@ export function useGuestQuota(enabled) {
       return undefined;
     }
     const controller = new AbortController();
+    const timers = [];
+    let latest = 0; // 只採用最新一次查詢的結果，較晚回來的舊回應不能蓋掉剛恢復的狀態
+    let closedNow = false;
     setState({ ...IDLE, status: 'loading' });
-    apiGet(QUOTA_URL, { guest: true, retries: 0, signal: controller.signal })
-      .then((data) => {
-        if (!data?.isGuest) {
-          setState(IDLE);
-          return;
-        }
-        setState({ status: 'ready', limit: data.limit, remaining: data.remaining, deniedReason: null });
-      })
-      .catch((err) => {
-        if (axios.isCancel(err) || controller.signal.aborted) return;
-        // 領取訪客憑證就被擋（這個網路今天領太多）：一開始就顯示「用完了」，不用等使用者按翻譯才知道
-        const denied = deniedReasonOf(err);
-        if (denied) {
-          setState({ status: 'ready', limit: err.data.limit ?? null, remaining: 0, deniedReason: denied });
-          return;
-        }
-        // 401 與 503（guest_unavailable）都代表訪客試用沒有開放，頁面改成請先登入
-        setState({ ...IDLE, status: err?.status === 401 || err?.data?.code === 'guest_unavailable' ? 'closed' : 'unknown' });
-      });
-    return () => controller.abort();
+
+    // 「closed」可能只是後端旗標資料暫時陳舊（閒置後的第一個請求）或網路剛切換，不是真的關閉：
+    // 先照實顯示 closed，之後靜默重查，查到開放就自動恢復，不必使用者重新整理。
+    const load = (retriesLeft) => {
+      latest += 1;
+      const mine = latest;
+      apiGet(QUOTA_URL, { guest: true, retries: 0, signal: controller.signal })
+        .then((data) => {
+          if (mine !== latest) return;
+          closedNow = false;
+          if (!data?.isGuest) {
+            setState(IDLE);
+            return;
+          }
+          setState({ status: 'ready', limit: data.limit, remaining: data.remaining, deniedReason: null });
+        })
+        .catch((err) => {
+          if (axios.isCancel(err) || controller.signal.aborted || mine !== latest) return;
+          // 領取訪客憑證就被擋（這個網路今天領太多）：一開始就顯示「用完了」，不用等使用者按翻譯才知道
+          const denied = deniedReasonOf(err);
+          if (denied) {
+            setState({ status: 'ready', limit: err.data.limit ?? null, remaining: 0, deniedReason: denied });
+            return;
+          }
+          // 401 與 503（guest_unavailable）都代表訪客試用沒有開放，頁面改成請先登入
+          const closed = err?.status === 401 || err?.data?.code === 'guest_unavailable';
+          closedNow = closed;
+          setState({ ...IDLE, status: closed ? 'closed' : 'unknown' });
+          if (closed && retriesLeft > 0) {
+            timers.push(setTimeout(() => load(retriesLeft - 1), CLOSED_RETRY_DELAYS_MS[CLOSED_RETRY_DELAYS_MS.length - retriesLeft]));
+          }
+        });
+    };
+    load(CLOSED_RETRY_DELAYS_MS.length);
+
+    // 手機切回分頁時，若目前是 closed 就再查一次
+    const recheckWhenVisible = () => {
+      if (document.visibilityState === 'visible' && closedNow) load(0);
+    };
+    document.addEventListener('visibilitychange', recheckWhenVisible);
+    return () => {
+      controller.abort();
+      timers.forEach(clearTimeout);
+      document.removeEventListener('visibilitychange', recheckWhenVisible);
+    };
   }, [enabled]);
 
   /** 翻譯成功回應裡的 guestQuota：{ limit, remaining, resetsAt } */

@@ -99,6 +99,48 @@ def preload() -> None:
         _fetch_flags()
 
 
+# 週期性背景更新。原本旗標只在「有請求進來且 TTL 到期」時才更新，而且背景更新模式下那個請求仍用舊資料判斷：
+# 網站閒置超過 fail-closed 門檻（訪客旗標 2 分鐘、付費旗標 10 分鐘）後，第一個請求一定被判成「關閉」
+# （訪客 401 讓翻譯頁整頁變成請先登入、登入者 403「翻譯功能目前已關閉」），下一個請求才恢復。
+# 偶爾才拿起來用的手機最常撞到。改成不依賴請求，固定間隔主動更新；資料庫真的連不上時，
+# 成功時間不再前進，超過門檻照樣視為關閉（保護機制不變）。
+_PERIODIC_INTERVAL_SECONDS = 30
+_periodic_stop: threading.Event | None = None
+_periodic_thread: threading.Thread | None = None
+
+
+def _periodic_loop(stop: threading.Event, interval: float) -> None:
+    while not stop.wait(interval):
+        try:
+            _fetch_flags()
+        except Exception:
+            # 例外不能讓更新執行緒死掉，否則旗標會一直變陳舊
+            logger.exception("FeatureFlag 週期更新失敗，下一輪再試")
+
+
+def start_periodic_refresh(interval: float = _PERIODIC_INTERVAL_SECONDS) -> None:
+    """服務啟動時呼叫：開一條背景執行緒，每隔 interval 秒讀一次旗標表。沒有資料庫時什麼都不做；重複呼叫不會開第二條。"""
+    global _periodic_stop, _periodic_thread
+    if _engine is None:
+        return
+    with _lock:
+        if _periodic_thread is not None and _periodic_thread.is_alive():
+            return
+        stop = threading.Event()
+        thread = threading.Thread(target=_periodic_loop, args=(stop, interval), daemon=True, name="feature-flags-refresh")
+        _periodic_stop, _periodic_thread = stop, thread
+        thread.start()
+
+
+def stop_periodic_refresh() -> None:
+    """服務關閉時呼叫：通知週期執行緒結束（不等它，daemon 執行緒隨行程結束）。"""
+    global _periodic_stop, _periodic_thread
+    with _lock:
+        if _periodic_stop is not None:
+            _periodic_stop.set()
+        _periodic_stop = _periodic_thread = None
+
+
 def is_enabled(key: str, default: bool = True) -> bool:
     """查無這個 key（尚未種子、表不存在、DB 連不上）一律 fail-open 回傳
     default——這個查詢只是輔助判斷，不該因為自己故障就讓呼叫端整個掛掉。"""

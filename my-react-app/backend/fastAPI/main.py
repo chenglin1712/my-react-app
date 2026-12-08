@@ -165,6 +165,8 @@ async def lifespan(app: FastAPI):
     # 稽核 BE4-06：設定快取（旗標、限流規則、遊戲參數）到期後的更新改在背景執行緒，請求路徑不再等資料庫或 Django。
     # 第一次請求時快取還是空的，會先用預設值回應並觸發背景載入。
     background_refresh.enable()
+    # 旗標不依賴請求更新：閒置後的第一個請求不能被「資料陳舊」誤判成功能關閉（見 feature_flags.start_periodic_refresh）
+    feature_flags.start_periodic_refresh()
     warm_thread = threading.Thread(target=_warm_caches, args=(app,), daemon=True)
     warm_thread.start()
     try:
@@ -184,6 +186,7 @@ async def lifespan(app: FastAPI):
         # 詞素學習的背景工作（Firestore／Postgres 寫入）：不等卡住的外部呼叫，免得拖住關閉
         quiz_deadline.shutdown()
         set_usage_recorder(previous_usage_recorder)
+        feature_flags.stop_periodic_refresh()
         background_refresh.disable()
 
 
