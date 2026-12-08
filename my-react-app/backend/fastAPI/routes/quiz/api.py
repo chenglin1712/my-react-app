@@ -17,7 +17,7 @@ from dictionary_db.connect import get_db
 
 from .. import auth, pronunciation
 from . import distractors, flags, irt
-from . import answer_flow, research_events, rule_state_store
+from . import answer_flow, irt_state_store, research_events, rule_state_store
 from . import diagnosis as quiz_diagnosis
 from .generator import (
     TokenOptions,
@@ -127,7 +127,9 @@ def generate_quiz_frontend(
     if not all_words:
         raise HTTPException(status_code=500, detail="No words in DB")
 
-    user_model = _build_user_model(user_data.model_dump())
+    uid = (user or {}).get("uid", "")
+    server_owned = flags.enabled(flags.IRT_SERVER_STATE)
+    user_model = _build_user_model(_server_model(uid, tribe) if server_owned else user_data.model_dump())
     fprime_map = normalized_freq_map_for(tribe_id, all_words)
     t_avg_all = _compute_avg_time(user_model)
     theta = user_model.get("ability", 0.5)
@@ -139,13 +141,15 @@ def generate_quiz_frontend(
     generated = []
     generated += _generate_word_translate_questions(picker, all_words, theta, type_count["wordTranslate"])
     generated += _generate_word_match_questions(picker, type_count["wordMatch"])
-    uid = (user or {}).get("uid", "")
     fill_source = distractors.source_for(db, _TRIBE_BY_SLUG[tribe])
+    token_options = _token_options(tribe, uid)
     generated += _generate_sentence_fill_questions(
         picker, all_words, type_count["sentenceFill"],
         distractor_source=fill_source,
-        token_options=_token_options(tribe, uid),
+        token_options=token_options,
         rule_policy=_rule_policy(fill_source, tribe, uid, focus_rule),
+        # 稽核 BE4-11：只在旗標開而且有 token 時（伺服器能依 token 判分）才不附正解；預設參數維持舊行為
+        **({"hide_answer": True} if token_options is not None and answer_flow.hide_answers_enabled() else {}),
     )
     generated += _generate_sentence_order_questions(picker, all_words, type_count["sentenceOrder"])
 
@@ -153,48 +157,28 @@ def generate_quiz_frontend(
     qlist = [QuizQuestion(id=q["id"], type=q["type"], payload=q["payload"],
                           difficulty=q.get("difficulty"), meta=q.get("meta"))
              for q in generated[:irt.TOTAL_QUESTIONS]]
-    return {"questions": qlist}
+    return {"questions": qlist, "model_owner": "server" if server_owned else None}
 
-# ----------------------------
-# API: submit answer
-# ----------------------------
-@router.post("/submit_answer_frontend", response_model=SubmitAnswerResp)
-@limiter.limit(lambda: rate_limit_config.get_configured_rate("quiz_submit_answer", "120/minute"))
-def submit_answer_frontend(
-    request: Request,
-    body: SubmitAnswerFrontendReq = Body(...),
-    tribe: str = Query(default="tayal"),
-    db: Session = Depends(get_db),
-    user: dict = Depends(auth.verify_firebase_token),
-):
-    # 沒被下面明確攔截的例外交給 main.py 的全域 Exception handler 處理
-    # （P4 review BE-28，說明見 vision.py analyze_image()）。
-    _refresh_irt_config_if_stale()
-    tribe_id = TRIBE_IDS.get(tribe)
-    if not tribe_id:
-        raise HTTPException(status_code=400, detail=f"不支援的族語：{tribe}")
-    user_model = body.user_data.model_dump()
-    answer = body.answer.model_dump()
 
-    word_name = answer.get("word_name")
-    if not word_name:
-        raise HTTPException(status_code=400, detail="word_name required")
+def _server_model(uid: str, tribe: str) -> dict:
+    """出題用：讀伺服器持有的 IRT 模型（忽略請求本文）。讀不到就用空白模型出題（只影響難度排序），不退回相信前端。"""
+    try:
+        store = irt_state_store.get_store()
+        if store is not None and uid:
+            return store.load(uid, tribe).model
+    except Exception:
+        logger.exception("quiz IRT state load failed")
+    return irt_state_store.sanitize_model(None)
 
-    # 詞素診斷（加分功能，旗標關閉或出錯時是 None）。token 驗證過時，答對與否以伺服器依 token 判斷的為準，
-    # 避免前端自報的 correct 讓 IRT 與詞素診斷互相矛盾。
-    uid = (user or {}).get("uid", "")
-    tribe_obj = _TRIBE_BY_SLUG[tribe]
-    diagnosis = answer_flow.prepare(db, tribe_obj, answer, uid)
-    answer["correct"] = answer_flow.authoritative_correct(diagnosis, answer.get("correct"))
-    t = answer.get("question_type")
-    type_stats = user_model.get("type_stats", {})
-    user_errors = user_model.get("user_errors", {})
 
+def _apply_irt(user_model: dict, answer: dict, word_name: str, t: str, fprime: float) -> dict:
+    """把這一題套用到 IRT 模型（就地修改 user_model），回傳 {pred_ability, ability_before, theta_new}。
+    旗標關閉時套用在請求帶來的模型上；開啟時在伺服器交易裡套用在伺服器那份上（交易重試時會重跑，必須沒有副作用）。"""
     # 研究事件要的「作答前預測」：必須在下面更新 type_stats／user_errors【之前】，用尚未包含這一題的統計算出來；
     # 下面計算 theta 用的 Ptheta 是更新之後的統計，含有這題的答案，不能拿來當前瞻預測。
-    all_words = load_all_words(db, tribe_id)
-    fprime = normalized_freq_map_for(tribe_id, all_words).get(word_name, 0.0)
     pred_ability = _ability_prediction(user_model, word_name, t, fprime)
+    type_stats = user_model.get("type_stats", {})
+    user_errors = user_model.get("user_errors", {})
 
     # 更新 type_stats
     if t not in type_stats: type_stats[t] = {"e":0,"n":0}
@@ -223,14 +207,87 @@ def submit_answer_frontend(
     user_model["ability"] = theta_new
     user_model["type_stats"] = type_stats
     user_model["user_errors"] = user_errors
+    return {"pred_ability": pred_ability, "ability_before": current_theta, "theta_new": theta_new}
+
+# ----------------------------
+# API: submit answer
+# ----------------------------
+@router.post("/submit_answer_frontend", response_model=SubmitAnswerResp)
+@limiter.limit(lambda: rate_limit_config.get_configured_rate("quiz_submit_answer", "120/minute"))
+def submit_answer_frontend(
+    request: Request,
+    body: SubmitAnswerFrontendReq = Body(...),
+    tribe: str = Query(default="tayal"),
+    db: Session = Depends(get_db),
+    user: dict = Depends(auth.verify_firebase_token),
+):
+    # 沒被下面明確攔截的例外交給 main.py 的全域 Exception handler 處理
+    # （P4 review BE-28，說明見 vision.py analyze_image()）。
+    _refresh_irt_config_if_stale()
+    tribe_id = TRIBE_IDS.get(tribe)
+    if not tribe_id:
+        raise HTTPException(status_code=400, detail=f"不支援的族語：{tribe}")
+    answer = body.answer.model_dump()
+    uid = (user or {}).get("uid", "")
+
+    # 稽核 BE4-11：題目沒附正解（規則熟練度旗標開啟）時由伺服器依 token 判分；token 驗證過才有 graded，
+    # 前端看不到目標詞，word_name 以 token 裡的為準。旗標關閉或不是這種題目時是 None，一切照舊。
+    graded = answer_flow.reveal_for(answer, tribe, uid)
+    if graded is not None:
+        answer["word_name"] = graded["answer"]
+        answer["correct"] = graded["correct"]
+
+    word_name = answer.get("word_name")
+    if not word_name:
+        raise HTTPException(status_code=400, detail="word_name required")
+
+    # 詞素診斷（加分功能，旗標關閉或出錯時是 None）。token 驗證過時，答對與否以伺服器依 token 判斷的為準，
+    # 避免前端自報的 correct 讓 IRT 與詞素診斷互相矛盾。
+    tribe_obj = _TRIBE_BY_SLUG[tribe]
+    diagnosis = answer_flow.prepare(db, tribe_obj, answer, uid)
+    answer["correct"] = answer_flow.authoritative_correct(diagnosis, answer.get("correct"))
+    t = answer.get("question_type")
+
+    all_words = load_all_words(db, tribe_id)
+    fprime = normalized_freq_map_for(tribe_id, all_words).get(word_name, 0.0)
+
+    server_owned = flags.enabled(flags.IRT_SERVER_STATE)
+    if server_owned:
+        # 稽核 BE4-12：忽略請求本文的 user_data，在伺服器交易裡讀取、套用、寫回（版本號樂觀鎖，多分頁不丟更新）。
+        user_model, irt_result = _apply_irt_on_server(uid, tribe, answer, word_name, t, fprime)
+    else:
+        user_model = body.user_data.model_dump()
+        irt_result = _apply_irt(user_model, answer, word_name, t, fprime)
 
     # 規則熟練度由伺服器持有並以交易更新（不經前端），再經同意才記錄研究事件；兩者都不影響上面的 IRT 結果。
-    rule_update = answer_flow.update_skills(diagnosis, tribe, uid)
-    answer_flow.record_event(diagnosis, tribe, uid, answer, pred_ability=pred_ability,
-                             ability_before=current_theta, rule_update=rule_update)
+    # 研究事件在熟練度交易提交後於同一個背景工作裡寫入（稽核 BE4-10，見 answer_flow.update_and_record）。
+    rule_update = answer_flow.update_and_record(diagnosis, tribe, uid, answer, pred_ability=irt_result["pred_ability"],
+                                                ability_before=irt_result["ability_before"])
 
-    return {"new_theta": theta_new, "updated_user_errors":{word_name:user_errors[word_name]}, "user_model":user_model,
-            "diagnosis": diagnosis.as_dict() if diagnosis else None, "rule_update": rule_update}
+    user_errors = user_model.get("user_errors", {})
+    return {"new_theta": irt_result["theta_new"],
+            "updated_user_errors": {word_name: user_errors.get(word_name, {})}, "user_model": user_model,
+            "diagnosis": diagnosis.as_dict() if diagnosis else None, "rule_update": rule_update,
+            "graded": graded, "model_owner": "server" if server_owned else None}
+
+
+def _apply_irt_on_server(uid: str, tribe: str, answer: dict, word_name: str, t: str, fprime: float):
+    store = irt_state_store.get_store()
+    if store is None or not uid:
+        raise HTTPException(status_code=503, detail="學習模型暫時無法更新，請稍後再試")
+    try:
+        applied, result, state = store.apply(uid, tribe, answer_flow.dedupe_key(answer, tribe, uid),
+                                             lambda model: _apply_irt(model, answer, word_name, t, fprime))
+    except irt_state_store.StoreError:
+        logger.exception("quiz IRT state update failed")
+        raise HTTPException(status_code=503, detail="學習模型暫時無法更新，請稍後再試")
+    model = state.model
+    if not applied:
+        # 同一次作答（attempt_id）重送：不再計入，回傳目前的模型
+        ability = model.get("ability", 0.5)
+        result = {"pred_ability": _ability_prediction(model, word_name, t, fprime), "ability_before": ability,
+                  "theta_new": ability}
+    return model, result
 
 
 # ----------------------------

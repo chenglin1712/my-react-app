@@ -93,6 +93,9 @@ class QuestionContext:
     expires_at: int
     uid: str = ""                    # 出題時登入的使用者；作答時必須是同一個人
     issued_at: int = 0
+    # 稽核 BE4-11：正解不放進題目時，作答後才給前端看的資訊 {"audio": 句子音檔, "notes": {錯誤形: 說明}}；
+    # 放在加密的 token 裡（前端看不到），作答回應再帶回。沒有就是 None。
+    reveal: dict | None = None
 
     @property
     def probe(self) -> bool:
@@ -202,7 +205,24 @@ def encode_token(ctx: QuestionContext, secret: str | None = None) -> str | None:
         "r": ctx.target_rule_id, "a": int(ctx.ambiguous),
         "o": [[o.word, o.role, o.kind, o.rule_id, int(o.shares_root)] for o in ctx.options],
         "k": ctx.kit_version, "p": ctx.policy, "n": ctx.nonce, "i": ctx.issued_at, "e": ctx.expires_at,
+        **({"x": ctx.reveal} if ctx.reveal else {}),
     }, secret)
+
+
+MAX_REVEAL_NOTES = MAX_OPTIONS
+MAX_NOTE_LEN = 500
+
+
+def _clean_reveal(raw: object) -> dict | None:
+    """token 裡的 reveal 欄位（可省略）；格式不對就當作沒有，不讓整個 token 失效。"""
+    if not isinstance(raw, dict):
+        return None
+    audio = raw.get("audio")
+    notes = raw.get("notes")
+    clean_notes = {}
+    if isinstance(notes, dict) and len(notes) <= MAX_REVEAL_NOTES:
+        clean_notes = {w: n for w, n in notes.items() if _is_str(w) and _is_str(n, MAX_NOTE_LEN)}
+    return {"audio": audio if _is_str(audio) else None, "notes": clean_notes}
 
 
 def _is_str(value: object, limit: int = MAX_WORD_LEN) -> bool:
@@ -254,7 +274,8 @@ def decode_token(token: object, *, secrets: Sequence[str] | None = None, now: fl
         if sum(1 for o in options if o.role == ROLE_TARGET) != 1:
             return None
         return QuestionContext(data["q"], data["t"], data["w"], tuple(options), rid, bool(data["a"]),
-                               data["k"], data["p"], data["n"], data["e"], uid=data["u"], issued_at=data["i"])
+                               data["k"], data["p"], data["n"], data["e"], uid=data["u"], issued_at=data["i"],
+                               reveal=_clean_reveal(data.get("x")))
     except (ValueError, KeyError, TypeError, UnicodeDecodeError):
         return None
 

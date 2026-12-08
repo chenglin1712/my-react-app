@@ -81,6 +81,21 @@ describe("彈窗進退場與逐字進場", () => {
     expect(theme).toMatch(/\.yy-modal-overlay\.is-leaving[\s\S]*?yy-fade-out-reduced/);
   });
 
+  it("側邊抽屜 .yy-drawer：進場／退場用 token、退場較快、遮罩同步、降低動態近乎瞬間，且兩個 Offcanvas 都套用", () => {
+    const theme = read("default/theme-v2.css");
+    expect(rule(theme, ".yy-drawer")).toMatch(/transform var\(--dur-overlay-in\) var\(--ease-drawer\)/);
+    expect(rule(theme, ".yy-drawer.hiding")).toMatch(/transition-duration:\s*var\(--dur-overlay-out\)/);
+    expect(rule(theme, ".yy-drawer-backdrop.fade")).toMatch(/opacity var\(--dur-overlay-in\)/);
+    expect(rule(theme, ".yy-drawer-backdrop.fade:not(.show)")).toMatch(/var\(--dur-overlay-out\)/);
+    expect(theme).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.yy-drawer,[\s\S]*?transition-duration:\s*1ms/);
+    const filter = readFileSync(join(ROOT, "../../components/ui/MobileWordFilterOffcanvas.jsx"), "utf8");
+    const rail = readFileSync(join(ROOT, "../../src/_note/components/PageSidebar.jsx"), "utf8");
+    for (const src of [filter, rail]) {
+      expect(src).toMatch(/yy-drawer"/);
+      expect(src).toMatch(/backdropClassName="yy-drawer-backdrop"/);
+    }
+  });
+
   it("逐字進場已刪除：沒有 .yy-char 與 yy-char-in", () => {
     const theme = read("default/theme-v2.css");
     expect(theme).not.toMatch(/yy-char/);

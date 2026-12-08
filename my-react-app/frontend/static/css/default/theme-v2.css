@@ -1787,3 +1787,26 @@ body::before {
 .page-link { --bs-pagination-color: var(--yy-calm-accent); --bs-pagination-hover-color: var(--yy-calm-accent); --bs-pagination-focus-color: var(--yy-calm-accent); --bs-pagination-active-bg: var(--yy-calm-accent); --bs-pagination-active-border-color: var(--yy-calm-accent); --bs-pagination-active-color: var(--yy-calm-accent-on); }
 .nav-pills { --bs-nav-pills-link-active-bg: var(--yy-calm-accent); --bs-nav-pills-link-active-color: var(--yy-calm-accent-on); }
 .nav-link { --bs-nav-link-color: var(--yy-calm-accent); --bs-nav-link-hover-color: var(--yy-calm-accent); }
+
+/* 側邊抽屜（篩選、筆記頁面側欄）共用：進場 --dur-overlay-in、退場 --dur-overlay-out（比進場快），遮罩同步；降低動態時近乎瞬間（D2-16） */
+.yy-drawer {
+  transition: transform var(--dur-overlay-in) var(--ease-drawer);
+}
+.yy-drawer.hiding {
+  transition-duration: var(--dur-overlay-out);
+  transition-timing-function: var(--ease-out);
+}
+.yy-drawer-backdrop.fade {
+  transition: opacity var(--dur-overlay-in) var(--ease-out);
+}
+.yy-drawer-backdrop.fade:not(.show) {
+  transition-duration: var(--dur-overlay-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .yy-drawer,
+  .yy-drawer.hiding,
+  .yy-drawer-backdrop.fade,
+  .yy-drawer-backdrop.fade:not(.show) {
+    transition-duration: 1ms;
+  }
+}

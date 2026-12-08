@@ -2,31 +2,37 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // sharedNotes 非作者的按讚更新（見下方 update 規則）：原本只檢查改動的
-    // 欄位只有 likes/likedBy，沒有驗證兩者是否一致、也沒有限制 likedBy 只能
-    // 新增／移除呼叫者自己的 uid。任何登入使用者原本可以把 likes 設成任意
-    // 數字、把別人的 uid 塞進 likedBy（偽造別人按讚）或清空別人的讚——
-    // noteshare.jsx 的 toggleLike 在本地算好新值才寫入，但 Firestore 規則
-    // 才是真正的信任邊界。這裡驗證：(1) likes 必須等於 likedBy 的「不重複」
-    // 筆數，(2) 新舊 likedBy 唯一的差異只能是呼叫者自己的 uid（用對稱差集
-    // toSet().difference()/union() 表示，同時涵蓋新增讚與取消讚兩種情況）。
-    //
-    // likes 對照 likedBy.size() 而不是 newSet.size()：toSet() 會把重複值
-    // 去重，但驗證 likes 這一步原本是拿「還沒去重的原始 list」的 .size() 來
-    // 比對——呼叫者可以把自己的 uid 在 likedBy 裡重複塞很多次（例如
-    // ['bob','bob']），changedUids 用 set 運算後只看到一個 bob（符合
-    // [uid].toSet()），但 likes 卻能對到未去重的筆數（2），一次 update 就把
-    // likes 灌成任意數字（獨立審查覆核這批修正時找到的問題）。加一條
-    // 「原始 list 長度必須等於去重後的 set 長度」，杜絕 likedBy 帶重複值。
-    function isValidLikeToggle(oldData, newData, uid) {
-      let oldSet = oldData.likedBy.toSet();
-      let newSet = newData.likedBy.toSet();
-      let changedUids = oldSet.difference(newSet).union(newSet.difference(oldSet));
-      return newData.likedBy is list
-        && newData.likedBy.size() == newSet.size()
-        && newData.likes is int
-        && newData.likes == newData.likedBy.size()
-        && changedUids == [uid].toSet();
+    // sharedNotes 按讚（稽核 BE5-08／FE6-21，F12）：原本按讚者清單 likedBy 直接存在公開可讀的
+    // sharedNotes 文件裡，任何人都能拿到每則筆記「誰按過讚」的 uid 清單，而且陣列無限增長。
+    // 現在改成「一人一筆」的子集合 sharedNotes/{noteId}/likes/{uid}（只有本人讀得到），
+    // 筆記文件只留讚數 likes（沿用既有欄位名：熱門排序的 orderBy、索引、後台審核頁都讀它）。
+    // 讚數與子集合必須在同一批寫入（batch／transaction）裡一起變動，規則用 exists()（寫入前）
+    // 與 existsAfter()／getAfter()（寫入後）互相核對，見下方兩個函式與 likes 子集合規則。
+    // 舊 likedBy 欄位不再接受任何寫入；遷移腳本 scripts/migrate_shared_note_likes.py 用
+    // Admin SDK 對每則筆記在同一批次內建立子集合、校正 likes 並移除 likedBy。
+    function sharedNoteLikePath(noteId, uid) {
+      return /databases/$(database)/documents/sharedNotes/$(noteId)/likes/$(uid);
+    }
+    // 非作者對筆記文件的按讚更新：只能動 likes，而且只能 +1（同一批寫入建立了自己的 like 文件）
+    // 或 -1（同一批寫入刪掉了自己的 like 文件）。舊 likedBy 裡已經有自己的 uid（尚未遷移）時不能
+    // 再 +1，避免遷移時同一個人被算兩次。
+    function isValidLikeCountChange(noteId, oldData, newData, uid) {
+      let oldLikes = oldData.get('likes', 0);
+      let likePath = sharedNoteLikePath(noteId, uid);
+      return newData.likes is int
+        && (
+          (
+            newData.likes == oldLikes + 1
+            && !exists(likePath)
+            && existsAfter(likePath)
+            && !(uid in oldData.get('likedBy', []))
+          ) || (
+            newData.likes == oldLikes - 1
+            && newData.likes >= 0
+            && exists(likePath)
+            && !existsAfter(likePath)
+          )
+        );
     }
 
     // 後台角色透過 Firebase custom claims 寫入 ID token（見規劃文件 §1.1），
@@ -148,8 +154,11 @@ service cloud.firestore {
       return exists(noteIndexPath(uid)) ? get(noteIndexPath(uid)).data.count : 0;
     }
     function isValidCloudNote(data) {
-      return data.keys().hasOnly(['title', 'content', 'createdAt', 'updatedAt', 'editedAt'])
+      return data.keys().hasOnly(['title', 'content', 'createdAt', 'updatedAt', 'editedAt', 'rev'])
         && data.keys().hasAll(['title', 'content', 'createdAt', 'updatedAt', 'editedAt'])
+        // rev（F13 同步版本號）：選填整數。必填會讓規則先部署、前端還沒更新的那段時間，
+        // 舊版前端的寫入全部被拒，所以暫時允許缺值；有帶就必須是整數（遞增規則見 create／update）。
+        && (!('rev' in data) || data.rev is int)
         && data.title is string && data.title.size() <= 100
         && data.content is string && data.content.size() <= 100000
         // editedAt 是使用者在裝置上實際編輯的時間（毫秒），離線編輯時 updatedAt 會是
@@ -167,6 +176,8 @@ service cloud.firestore {
         && noteId.matches('[A-Za-z0-9_-]{1,128}')
         && isValidCloudNote(request.resource.data)
         && request.resource.data.createdAt == request.time
+        // F13：新建的頁面 rev 必須從 1 開始（舊版前端不帶 rev 時照舊通過）
+        && (!('rev' in request.resource.data) || request.resource.data.rev == 1)
         && getAfter(noteIndexPath(userId)).data.count == noteIndexCountBefore(userId) + 1
         && getAfter(noteIndexPath(userId)).data.lastOp == 'create'
         && getAfter(noteIndexPath(userId)).data.lastId == noteId;
@@ -174,9 +185,15 @@ service cloud.firestore {
       // 也會因為 isValidCloudNote 而被擋下。
       // editedAt 只能前進（>=）：離線的舊裝置晚一步送出較舊的版本時，不能蓋掉雲端較新的內容。
       allow update: if request.auth != null && request.auth.uid == userId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'content', 'updatedAt', 'editedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'content', 'updatedAt', 'editedAt', 'rev'])
         && isValidCloudNote(request.resource.data)
-        && request.resource.data.editedAt >= resource.data.editedAt;
+        && request.resource.data.editedAt >= resource.data.editedAt
+        // F13：有寫 rev 時只能比原本 +1（沒有 rev 的舊文件視為 0，第一次更新寫 1）；
+        // 不能跳號、不能倒退。舊版前端不動 rev 時照舊通過，rev 維持原值。
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rev'])
+          || request.resource.data.rev == resource.data.get('rev', 0) + 1
+        );
       allow delete: if request.auth != null && request.auth.uid == userId
         && getAfter(noteIndexPath(userId)).data.count == get(noteIndexPath(userId)).data.count - 1
         && getAfter(noteIndexPath(userId)).data.lastOp == 'delete'
@@ -388,10 +405,10 @@ service cloud.firestore {
         && (isModerator() || resource.data.uid == request.auth.uid);
     }
 
-    // 共享筆記：任何人（含未登入）可讀，配合 /share/:id 這條公開分享連結路由
-    // （見 route.jsx，該路由沒有包 ProtectedRoute）；登入者可建立；作者只能更新
-    // pages/preview/image 這幾個內容欄位（見下方 update 規則），非作者的登入者
-    // 只能更新 likes/likedBy（按讚，見 noteshare.jsx toggleLike）；作者可刪除。
+    // 共享筆記：任何人（含未登入）可用文件 ID 讀單筆，配合 /share/:id 這條公開分享連結路由
+    // （見 route.jsx，該路由沒有包 ProtectedRoute）；列表查詢需登入且有筆數上限（F12）；登入者可建立；
+    // 作者只能更新 pages/preview/image 這幾個內容欄位（見下方 update 規則），非作者的登入者
+    // 只能把 likes ±1，並同時寫自己的 likes/{uid} 子集合文件（按讚，見 noteService.jsx toggleNoteLike）；作者可刪除。
     // 作者刪除自己的筆記是「真的刪除文件」（deleteDoc，見下方 delete 規則；稽核 FE6-02：原本前端寫的是
     // updateDoc({deleted:true})，但作者分支不允許改 deleted，一定被拒）。deleted=true 只代表 staff 下架
     // （只有審核角色能寫）：列表查詢都有帶 where("deleted","==",false) 過濾，直接用文件 ID 讀取
@@ -429,7 +446,18 @@ service cloud.firestore {
       // staff 額外可讀已下架的筆記——審核佇列跟「查看已下架內容」都需要看得到
       // deleted=true 的文件，一般使用者／未登入訪客則維持原本規則（下架後
       // /share/:id 連結就打不開）。
-      allow read: if resource.data.get('deleted', false) == false || isStaff();
+      //
+      // 讀取拆成 get／list（稽核 BE5-08／FE6-21，F12）：原本 read 只看 deleted==false，未登入就能
+      // 用一個不帶 limit 的查詢整批列舉所有分享筆記（含作者 uid）。
+      // - get（單筆）維持公開：/share/:id 分享連結不需要登入就能打開。
+      // - list（查詢）需要登入，而且每次最多 50 筆（前端分頁一頁 8 筆＋1 筆判斷有沒有下一頁）。
+      //   注意 count() 這類彙總查詢也走 list 規則，所以前端的總筆數查詢也要帶 limit（見
+      //   noteService.jsx 的 fetchSharedNotesCount）。後台審核走後端 Admin SDK，不受這條限制。
+      allow get: if resource.data.get('deleted', false) == false || isStaff();
+      allow list: if request.auth != null
+        && request.query.limit is int
+        && request.query.limit <= 50
+        && (resource.data.get('deleted', false) == false || isStaff());
       // 原本只檢查有沒有登入，任何登入使用者都能建立一筆冒充別人 uid 的筆記——
       // 而 update／delete 規則（見下方）又是直接信任這個可被偽造的 uid 欄位。
       // 比照同檔案 situations／pronunciations 的作法，要求寫入的 uid 就是本人。
@@ -447,8 +475,9 @@ service cloud.firestore {
       // 1 MiB 上限、前端送出前的總量估算，與讀取端的 DOMPurify 消毒把關。
       allow create: if request.auth != null
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.keys().hasAll(['pages', 'preview', 'uid', 'username', 'createdAt', 'likes', 'likedBy', 'deleted'])
-        && request.resource.data.keys().hasOnly(['pages', 'preview', 'image', 'uid', 'username', 'avatarUrl', 'createdAt', 'likes', 'likedBy', 'deleted'])
+        // likedBy 已改存 likes 子集合（F12），新建立的筆記不能再帶 likedBy。
+        && request.resource.data.keys().hasAll(['pages', 'preview', 'uid', 'username', 'createdAt', 'likes', 'deleted'])
+        && request.resource.data.keys().hasOnly(['pages', 'preview', 'image', 'uid', 'username', 'avatarUrl', 'createdAt', 'likes', 'deleted'])
         && validSharePages(request.resource.data.pages)
         && request.resource.data.preview is string
         && request.resource.data.preview.size() <= 5000
@@ -457,7 +486,6 @@ service cloud.firestore {
         && validShareImage(request.resource.data.get('image', ''))
         && request.resource.data.createdAt == request.time
         && request.resource.data.likes == 0
-        && request.resource.data.likedBy is list && request.resource.data.likedBy.size() == 0
         && request.resource.data.deleted == false;
       // update 拆成三種互斥能力，各自只能動自己該動的欄位——原本作者分支是
       // `resource.data.uid == request.auth.uid` 沒有任何 affectedKeys() 限制，
@@ -497,10 +525,11 @@ service cloud.firestore {
           // 排除作者：noteshare.jsx 的 toggleLike 本來就禁止對自己的筆記按讚
           // （isMine(note) return），這裡讓規則跟前端的實際用法一致，同時
           // 也讓「作者能做什麼」與「其他登入者能做什麼」維持真正互斥、不重疊。
+          // 只能動 likes（F12：likedBy 不再接受寫入），±1 必須跟 likes 子集合的寫入同一批。
           resource.data.uid != request.auth.uid &&
           resource.data.get('deleted', false) == false &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'likedBy']) &&
-          isValidLikeToggle(resource.data, request.resource.data, request.auth.uid)
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']) &&
+          isValidLikeCountChange(noteId, resource.data, request.resource.data, request.auth.uid)
         ) ||
         (
           // staff 下架／恢復：只能動 deleted 這個欄位，且必須是布林值——不能
@@ -521,6 +550,31 @@ service cloud.firestore {
       allow delete: if request.auth != null
         && resource.data.uid == request.auth.uid
         && resource.data.get('deleted', false) == false;
+
+      // 按讚子集合（F12）：文件 ID 就是按讚者 uid，一人一筆，天然去重。
+      // - 只有本人能讀自己那一筆（用來判斷「我是否按過」）；不開放 list，別人（含未登入）列不出誰按過讚。
+      // - 建立／刪除只能是本人，且必須跟筆記文件的 likes ±1 在同一批寫入（getAfter 核對讚數）。
+      //   作者不能替自己的筆記按讚、已下架的筆記不能按讚，與筆記文件的按讚分支一致。
+      // - 筆記本身已經不存在（作者刪了）時，本人可以單獨刪掉自己殘留的那一筆。
+      match /likes/{likerUid} {
+        allow get: if request.auth != null && request.auth.uid == likerUid;
+        allow create: if request.auth != null
+          && request.auth.uid == likerUid
+          && request.resource.data.keys().hasOnly(['createdAt'])
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/sharedNotes/$(noteId))
+          && get(/databases/$(database)/documents/sharedNotes/$(noteId)).data.uid != request.auth.uid
+          && get(/databases/$(database)/documents/sharedNotes/$(noteId)).data.get('deleted', false) == false
+          && getAfter(/databases/$(database)/documents/sharedNotes/$(noteId)).data.get('likes', 0)
+            == get(/databases/$(database)/documents/sharedNotes/$(noteId)).data.get('likes', 0) + 1;
+        allow delete: if request.auth != null
+          && request.auth.uid == likerUid
+          && (
+            !exists(/databases/$(database)/documents/sharedNotes/$(noteId))
+            || getAfter(/databases/$(database)/documents/sharedNotes/$(noteId)).data.get('likes', 0)
+              == get(/databases/$(database)/documents/sharedNotes/$(noteId)).data.get('likes', 0) - 1
+          );
+      }
     }
 
     // 檢舉：任何登入使用者可對 note／recording 建立自己名下的檢舉（targetTribe

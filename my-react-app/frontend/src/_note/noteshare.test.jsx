@@ -6,7 +6,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import NoteShare from './noteshare';
 import {
   fetchSharedNotesPage, fetchSharedNotesCount, fetchSharedNoteById,
-  deleteSharedNote, toggleNoteLike,
+  deleteSharedNote, toggleNoteLike, fetchMyNoteLikes,
 } from '../userServives/noteService';
 import { submitReport } from '../userServives/reportService';
 
@@ -20,13 +20,16 @@ vi.mock('../userServives/noteService', () => ({
   fetchSharedNoteById: vi.fn(),
   deleteSharedNote: vi.fn(),
   toggleNoteLike: vi.fn(),
+  fetchMyNoteLikes: vi.fn(),
+  LEGACY_LIKE_PENDING: 'note-like/legacy-pending',
 }));
 vi.mock('../userServives/reportService', () => ({
   submitReport: vi.fn(),
   REPORT_ALREADY_OR_DENIED: 'report/already-or-denied',
 }));
+const { authState } = vi.hoisted(() => ({ authState: { userData: { uid: 'user-1', firestoreData: {} } } }));
 vi.mock('../../src/userServives/authContext', () => ({
-  useAuth: () => ({ userData: { uid: 'user-1', firestoreData: {} } }),
+  useAuth: () => authState,
 }));
 
 const NOTE_A = {
@@ -57,6 +60,59 @@ describe('NoteShare', () => {
     deleteSharedNote.mockReset();
     toggleNoteLike.mockReset();
     submitReport.mockReset();
+    fetchMyNoteLikes.mockReset();
+    fetchMyNoteLikes.mockResolvedValue({});
+    authState.userData = { uid: 'user-1', firestoreData: {} };
+  });
+
+  describe('F12：按讚改存子集合、列表需登入', () => {
+    test('「我是否按過」改查自己的 likes/{uid}：子集合說按過就顯示已按讚', async () => {
+      fetchSharedNotesPage.mockResolvedValue({ notes: [{ ...NOTE_B, likedBy: undefined }], hasMore: false, lastDoc: null });
+      fetchSharedNotesCount.mockResolvedValue(1);
+      fetchMyNoteLikes.mockResolvedValue({ 'note-b': true });
+      renderPage();
+      await screen.findByText('標題B');
+      expect(await screen.findByRole('button', { name: /^收回讚：標題B/ })).toBeInTheDocument();
+      expect(fetchMyNoteLikes).toHaveBeenCalledWith(['note-b'], 'user-1');
+    });
+
+    test('尚未遷移的舊文件：likedBy 有自己就顯示已按讚；likes 缺值時讚數退回 likedBy 長度', async () => {
+      const legacy = { ...NOTE_B, likes: undefined, likedBy: ['user-1', 'x', 'y'] };
+      fetchSharedNotesPage.mockResolvedValue({ notes: [legacy], hasMore: false, lastDoc: null });
+      fetchSharedNotesCount.mockResolvedValue(1);
+      renderPage();
+      expect(await screen.findByRole('button', { name: /^收回讚：標題B，目前 3 個讚/ })).toBeInTheDocument();
+    });
+
+    test('按讚：用 toggleNoteLike 回傳的 { likes, liked } 更新畫面', async () => {
+      fetchSharedNotesPage.mockResolvedValue({ notes: [NOTE_B], hasMore: false, lastDoc: null });
+      fetchSharedNotesCount.mockResolvedValue(1);
+      toggleNoteLike.mockResolvedValue({ likes: 4, liked: true });
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: /^按讚：標題B/ }));
+      expect(await screen.findByRole('button', { name: /^收回讚：標題B，目前 4 個讚/ })).toBeInTheDocument();
+    });
+
+    test('按讚失敗時回滾讚數與愛心狀態', async () => {
+      fetchSharedNotesPage.mockResolvedValue({ notes: [NOTE_B], hasMore: false, lastDoc: null });
+      fetchSharedNotesCount.mockResolvedValue(1);
+      toggleNoteLike.mockRejectedValue(new Error('denied'));
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: /^按讚：標題B/ }));
+      await waitFor(() => expect(toggleNoteLike).toHaveBeenCalled());
+      expect(await screen.findByRole('button', { name: /^按讚：標題B，目前 0 個讚/ })).toBeInTheDocument();
+    });
+
+    test('未登入：不查列表（規則不允許），顯示登入提示；分享連結的單筆照常開啟', async () => {
+      authState.userData = null;
+      fetchSharedNoteById.mockResolvedValue(NOTE_A);
+      renderPage('/note/share/note-a');
+      expect(await screen.findByText('登入後即可瀏覽大家分享的筆記')).toBeInTheDocument();
+      await screen.findByRole('dialog');
+      expect(fetchSharedNotesPage).not.toHaveBeenCalled();
+      expect(fetchSharedNotesCount).not.toHaveBeenCalled();
+      expect(fetchMyNoteLikes).not.toHaveBeenCalled();
+    });
   });
 
   test('FE6-07：用筆記標題（pages 裡的標題，含非第一頁）搜尋找得到，找不到的字顯示無符合', async () => {
@@ -89,7 +145,7 @@ describe('NoteShare', () => {
 
     expect(toggleNoteLike).toHaveBeenCalledTimes(1);
 
-    resolveToggle({ likes: 5, likedBy: ['someone-else', 'user-1'] });
+    resolveToggle({ likes: 5, liked: true });
     await waitFor(() => expect(screen.getByText('5')).toBeInTheDocument());
   });
 

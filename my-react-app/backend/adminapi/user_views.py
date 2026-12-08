@@ -685,6 +685,19 @@ def _delete_confirmation(data, user_record, uid):
     return "uid", None
 
 
+def _delete_note_likes(note_snapshot) -> int:
+    """刪掉一則分享筆記的 likes 子集合（sharedNotes/{id}/likes/{按讚者 uid}），回傳刪了幾筆。
+
+    限制：被刪帳號「替別人筆記按的讚」沒有在這裡清除。like 文件只有 createdAt、文件 ID 是 uid，
+    collection group 查詢無法只用文件 ID 找出某個 uid 的全部 like（documentId 篩選要完整路徑），
+    要做得在 like 文件加 uid 欄位（改 firestore.rules、回填舊資料、加單欄位索引例外），另案處理。"""
+    count = 0
+    for like in note_snapshot.reference.collection("likes").stream():
+        like.reference.delete()
+        count += 1
+    return count
+
+
 @csrf_exempt
 @guarded_action(method="POST", role=ACCOUNT_MANAGERS, rate_limit=("user_delete", "10/m"))
 def user_delete(request, decoded, uid):
@@ -764,9 +777,16 @@ def user_delete(request, decoded, uid):
                     doc.reference.update({location.field: DELETED_USER_PLACEHOLDER})
                 results[location.key] = {"anonymized": len(docs)}
             else:
+                likes_deleted = 0
                 for doc in docs:
+                    if location.key == "shared_notes":
+                        # 刪父文件不會連帶刪子集合：先清掉這則筆記底下別人按讚留下的 likes/{uid}（F12），
+                        # 不然會留下指向不存在筆記的孤兒文件。
+                        likes_deleted += _delete_note_likes(doc)
                     doc.reference.delete()
                 results[location.key] = {"deleted": len(docs)}
+                if location.key == "shared_notes":
+                    results[location.key]["likes_deleted"] = likes_deleted
         except Exception:
             logger.exception("刪除帳號 %s 的「%s」失敗", uid, location.label)
             results[location.key] = {"deleted": 0, "error": "刪除失敗，需人工複查"}

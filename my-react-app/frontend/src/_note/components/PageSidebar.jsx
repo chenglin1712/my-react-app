@@ -90,7 +90,8 @@ export default function PageSidebar({
         show={open}
         onHide={() => setOpen(false)}
         container={() => document.querySelector(".note-page")}
-        className="note-rail"
+        className="note-rail yy-drawer"
+        backdropClassName="yy-drawer-backdrop"
         aria-labelledby="note-rail-title"
       >
         <Offcanvas.Header closeButton closeLabel="關閉頁面清單">

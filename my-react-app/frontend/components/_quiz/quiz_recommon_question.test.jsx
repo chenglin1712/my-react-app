@@ -33,12 +33,19 @@ vi.mock('./quizResultAnalysis', () => ({
 // fillRenders 記錄這個題型元件被渲染幾次（FE4-17：計時器不該讓題型元件每秒重渲染）。
 const fillRenders = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../_quiz_questions/sentenceFill', () => ({
-  default: ({ onSelect, onConfirm }) => {
+  default: ({ question, onSelect, onConfirm, onGrade }) => {
     fillRenders.count += 1;
     return (
       <button
         type="button"
-        onClick={() => {
+        onClick={async () => {
+          // 稽核 BE4-11：伺服器判分的題目，按確認時交給父層的 onGrade 判分
+          if (question?.serverGraded) {
+            const graded = await onGrade('a');
+            onSelect({ result: graded.correct, question: 'q', answer: 'a', userAnswer: 'a', correctAnswer: graded.answer });
+            onConfirm();
+            return;
+          }
           onSelect({ result: true, question: 'q', answer: 'a', userAnswer: 'a', correctAnswer: 'a' });
           onConfirm();
         }}
@@ -390,6 +397,29 @@ describe('RecommendedQuizQuestion（FR-4b）', () => {
       expect(mockNavigate.mock.calls[0][1].state.ruleFeedback).toEqual([]);
     });
 
+    test('BE4-11：沒附正解的句子填空在確認時由伺服器判分，結束時不會再送一次', async () => {
+      apiPost.mockResolvedValueOnce(generateResponse([
+        { id: 'sf-1', type: 'sentence-fill', payload: { questionToken: 't', serverGraded: true, options: [] }, difficulty: 1, meta: {} },
+      ]));
+      apiPost.mockResolvedValueOnce({ user_model: { ability: 0.4 }, graded: { answer: 'mafilo', correct: false } });
+      render(<RecommendedQuizQuestion tribe="amis" />);
+      const confirmButton = await screen.findByRole('button', { name: '作答' });
+      await act(async () => {
+        fireEvent.click(confirmButton);
+      });
+      await waitFor(() => expect(screen.getByRole('button', { name: '結束測驗' })).toBeEnabled());
+      const answer = apiPost.mock.calls[1][1].answer;
+      expect(answer).toMatchObject({ server_graded: true, selected_option: 'a', question_token: 't', correct: false });
+      expect(answer.attempt_id).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '結束測驗' }));
+      });
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalled());
+      expect(apiPost).toHaveBeenCalledTimes(2);
+      const state = mockNavigate.mock.calls[0][1].state;
+      expect(state.userAnswers[0]).toMatchObject({ correct: false, correctAnswer: 'mafilo' });
+    });
+
     test('提交失敗時不會留下診斷，測驗照常結束', async () => {
       apiPost.mockResolvedValueOnce(generateResponse([{ id: 'sf-1', type: 'sentence-fill', payload: {}, difficulty: 1, meta: {} }]));
       apiPost.mockRejectedValueOnce(new Error('down'));
@@ -401,6 +431,46 @@ describe('RecommendedQuizQuestion（FR-4b）', () => {
       await waitFor(() => expect(mockNavigate).toHaveBeenCalled());
       expect(mockNavigate.mock.calls[0][1].state.ruleFeedback).toEqual([]);
     });
+  });
+});
+
+describe('BE4-12：學習模型由伺服器持有', () => {
+  beforeEach(() => {
+    mockLocationState = null;
+    mockAuth = { userData: { uid: 'user-1' }, loading: false };
+    mockNavigate.mockReset();
+    apiPost.mockReset();
+    loadQuizModel.mockReset();
+    saveQuizModel.mockReset();
+    loadQuizModel.mockResolvedValue({});
+    saveQuizModel.mockResolvedValue();
+  });
+
+  async function finishOne(generateExtra, submitResponse) {
+    apiPost.mockResolvedValueOnce({ questions: [{ id: 'q1', type: 'sentence-fill', payload: {}, difficulty: 1, meta: {} }], ...generateExtra });
+    apiPost.mockResolvedValueOnce(submitResponse);
+    render(<RecommendedQuizQuestion tribe="amis" />);
+    fireEvent.click(await screen.findByRole('button', { name: '作答' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '結束測驗' }));
+    });
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalled());
+  }
+
+  test('後端說模型由伺服器持有時，結束測驗不會把前端那份寫回 Firestore', async () => {
+    await finishOne({ model_owner: 'server' }, { user_model: { ability: 0.6 }, model_owner: 'server' });
+    expect(saveQuizModel).not.toHaveBeenCalled();
+    expect(mockNavigate.mock.calls[0][1].state.modelSaveFailed).toBe(false);
+  });
+
+  test('只有作答回應標示伺服器持有時也不寫回', async () => {
+    await finishOne({}, { user_model: { ability: 0.6 }, model_owner: 'server' });
+    expect(saveQuizModel).not.toHaveBeenCalled();
+  });
+
+  test('旗標關閉（沒有 model_owner）時照舊寫回', async () => {
+    await finishOne({}, { user_model: { ability: 0.6 } });
+    expect(saveQuizModel).toHaveBeenCalledWith('user-1', { ability: 0.6 });
   });
 });
 

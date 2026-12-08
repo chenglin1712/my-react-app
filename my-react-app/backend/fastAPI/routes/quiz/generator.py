@@ -3,6 +3,7 @@
 本身不做任何 DB 存取或 HTTP 呼叫。"""
 import logging
 import random
+import secrets
 from dataclasses import dataclass, replace
 from typing import Dict, List
 
@@ -332,22 +333,43 @@ def _generate_word_match_questions(picker: _CandidatePicker, count: int) -> list
     return generated
 
 def _attach_diagnosis_token(payload: dict, question_id: str, w, engine, distractor_source,
-                            token_options: "TokenOptions") -> None:
-    """替題目附上簽章 token；任何一步失敗都只記 log，題目照常出（沒有 token 就只是少了詞素診斷）。"""
+                            token_options: "TokenOptions", hide_answer: bool = False) -> None:
+    """替題目附上簽章 token；任何一步失敗都只記 log，題目照常出（沒有 token 就只是少了詞素診斷）。
+
+    hide_answer（稽核 BE4-11，規則熟練度旗標開啟時）：token 簽發成功才把正解與會洩漏正解的欄位（完整例句、
+    目標詞、整句音檔、錯誤形說明）從題目拿掉，改放進加密的 token，作答回應再帶回；沒有 token 就照舊附正解
+    （伺服器無從判分，只能沿用前端判分）。"""
     try:
+        reveal = None
+        if hide_answer:
+            reveal = {"audio": (payload.get("tayal") or {}).get("audio"), "notes": dict(payload.get("distractorNotes") or {})}
         ctx = diagnosis.build_context(question_id, token_options.tribe, w.name,
                                       [o["word"] for o in payload["options"]], engine,
                                       distractor_source.kit, uid=token_options.uid, policy=token_options.policy)
+        if reveal is not None:
+            ctx = replace(ctx, reveal=reveal)
         token = diagnosis.encode_token(ctx)
         if token:
             payload["questionToken"] = token
+            if hide_answer:
+                _strip_answer(payload)
     except Exception:
         logger.exception("diagnosis token generation failed for %r", getattr(w, "name", None))
 
 
+def _strip_answer(payload: dict) -> None:
+    payload.pop("answer", None)
+    payload.pop("distractorNotes", None)
+    tayal = payload.get("tayal") or {}
+    for key in ("word", "exsentence"):
+        tayal.pop(key, None)
+    tayal["audio"] = None            # 整句音檔會念出正解；作答後由回應帶回
+    payload["serverGraded"] = True
+
+
 def _generate_sentence_fill_questions(picker: _CandidatePicker, all_words: List[WordDTO], count: int,
                                       distractor_source=None, token_options: "TokenOptions | None" = None,
-                                      rule_policy=None) -> list:
+                                      rule_policy=None, hide_answer: bool = False) -> list:
     """rule_policy（見 rule_selection.py）有給時，目標詞改依規則熟練度挑；沒挑到合適的就照原本排序。"""
     generated = []
     fill_done = 0
@@ -364,12 +386,14 @@ def _generate_sentence_fill_questions(picker: _CandidatePicker, all_words: List[
         built = _build_sentence_fill(w, all_words, distractor_source)
         if built:
             payload, engine = built
-            question_id = f"sf-{w.id}-{fill_done}"
+            # 不附正解時（稽核 BE4-11），題目 ID 也不能帶詞的 ID（前端可能用它查出目標詞）：改用隨機的不透明 ID。
+            # token 簽進的是同一個 ID，作答時照樣比對；正解由 token 內的目標詞還原。旗標關閉時維持原本格式。
+            question_id = f"sf-{secrets.token_hex(8)}" if hide_answer else f"sf-{w.id}-{fill_done}"
             if rule_policy is not None:
                 rule_policy.commit(rule)
             if token_options is not None and distractor_source is not None:
                 options = replace(token_options, policy=policy) if policy else token_options
-                _attach_diagnosis_token(payload, question_id, w, engine, distractor_source, options)
+                _attach_diagnosis_token(payload, question_id, w, engine, distractor_source, options, hide_answer)
             generated.append({
                 "id": question_id,
                 "type": "sentence-fill",

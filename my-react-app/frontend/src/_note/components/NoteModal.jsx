@@ -5,6 +5,7 @@ import { useOnlineStatus } from "@hooks/useOnlineStatus";
 import OfflineNotice from "@components/ui/OfflineNotice";
 import { isBlankNote } from "../sync/noteSyncCore";
 import { readableNoteInk } from "../noteInkContrast";
+import { getNoteLikeCount } from "../noteLikes";
 
 const REPORT_REASONS = [
   { value: "inappropriate", label: "不當內容" },
@@ -95,7 +96,7 @@ export default function NoteModal({ note, canLike, iLike, canDelete, onToggleLik
       >
         <h2 id={modalTitleId} className="ns-modal-title">{pages[0]?.title || "筆記內容"}</h2>
         <p className="ns-modal-sub">
-          分享者：{note.username || "匿名者"} ❤️ {note.likes || 0}
+          分享者：{note.username || "匿名者"} ❤️ {getNoteLikeCount(note)}
         </p>
 
         {/* 已下架的筆記只有管理人員讀得到（firestore.rules 的 read 規則）；沒有標示的話，管理人員會以為

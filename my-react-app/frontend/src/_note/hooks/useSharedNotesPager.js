@@ -28,9 +28,14 @@ export function useSharedNotesPager(filter, myUid) {
 
   const fetchPage = useCallback(async (f, page) => {
     const myGeneration = ++pageGenerationRef.current;
-    if (f === "my" && !myUid) {
+    // 列表查詢需要登入（F12：firestore.rules 的 sharedNotes list 規則）。未登入（例如從公開的
+    // /share/:id 連結進來）不查列表，由頁面顯示「登入後瀏覽」的提示；單筆分享連結照常能開。
+    if (!myUid) {
+      setLoadingPage(false);
+      setPageError(null);
       setPageNotes([]);
       setHasMore(false);
+      setCurrentPage(1);
       return;
     }
     setLoadingPage(true);
@@ -79,7 +84,7 @@ export function useSharedNotesPager(filter, myUid) {
 
   const fetchTotalCount = useCallback(async (f) => {
     const myGeneration = ++countGenerationRef.current;
-    if (f === "my" && !myUid) {
+    if (!myUid) {
       setTotalCount(0);
       return;
     }

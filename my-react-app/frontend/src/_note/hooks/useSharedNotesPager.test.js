@@ -25,7 +25,7 @@ describe('useSharedNotesPager 的 race 防護', () => {
     fetchSharedNotesCount.mockResolvedValue(0);
 
     const { result, rerender } = renderHook(
-      ({ filter }) => useSharedNotesPager(filter, null),
+      ({ filter }) => useSharedNotesPager(filter, 'user-1'),
       { initialProps: { filter: 'latest' } }
     );
 
@@ -54,7 +54,7 @@ describe('useSharedNotesPager 的 race 防護', () => {
     });
 
     const { result, rerender } = renderHook(
-      ({ filter }) => useSharedNotesPager(filter, null),
+      ({ filter }) => useSharedNotesPager(filter, 'user-1'),
       { initialProps: { filter: 'latest' } }
     );
 
@@ -66,5 +66,17 @@ describe('useSharedNotesPager 的 race 防護', () => {
     await act(async () => { await Promise.resolve(); });
 
     expect(result.current.totalPages).toBe(1);
+  });
+
+  // F12：sharedNotes 列表查詢規則要求登入，未登入時不送查詢（不然只會得到 permission-denied 錯誤畫面）
+  test('未登入時不查列表也不查總筆數，也不顯示錯誤', async () => {
+    fetchSharedNotesPage.mockClear();
+    fetchSharedNotesCount.mockClear();
+    const { result } = renderHook(() => useSharedNotesPager('latest', null));
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchSharedNotesPage).not.toHaveBeenCalled();
+    expect(fetchSharedNotesCount).not.toHaveBeenCalled();
+    expect(result.current.pageNotes).toEqual([]);
+    expect(result.current.pageError).toBeNull();
   });
 });

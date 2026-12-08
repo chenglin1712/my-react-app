@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  findUnsyncedIds, hasDataImages, isBlankNote, NOTE_LIMITS, reconcile, validateForCloud,
+  conflictCopyTitle, findUnsyncedIds, hasDataImages, isBlankNote, NOTE_LIMITS, reconcile, validateForCloud,
 } from './noteSyncCore';
 
 const local = (id, overrides = {}) => ({ id, title: `標題${id}`, content: `<p>內容${id}</p>`, editedAt: 1000, ...overrides });
@@ -9,6 +9,11 @@ const meta = (overrides = {}) => ({ synced: {}, pendingDeletes: [], failed: {}, 
 const NOW = 5000;
 
 const run = (l, c, m) => reconcile({ local: l, cloud: c, meta: m, now: NOW });
+/** 衝突副本的 id 固定成 copy1、copy2…，方便斷言。 */
+const runIds = (l, c, m) => {
+  let n = 0;
+  return reconcile({ local: l, cloud: c, meta: m, now: NOW, makeId: () => `copy${(n += 1)}` });
+};
 
 describe('isBlankNote', () => {
   test('沒有標題、沒有文字、沒有圖片才算空白', () => {
@@ -121,38 +126,30 @@ describe('reconcile：兩邊都有', () => {
     expect(r.local[0].title).toBe('改過');
   });
 
-  test('兩邊都改過、雲端較晚：用雲端版本並提示', () => {
-    const r = run(
+  test('兩邊都改過（舊同步紀錄沒有 baseRev）：雲端版本留在原頁，本機版本另存衝突副本並提示', () => {
+    const r = runIds(
       [local('a', { title: '本機改', editedAt: 2000 })],
       [cloud('a', { title: '雲端改', editedAt: 3000 })],
       meta({ synced: { a: 1000 } }),
     );
+    expect(r.local.map((n) => n.id)).toEqual(['a', 'copy1']);
     expect(r.local[0].title).toBe('雲端改');
-    expect(r.toPush).toEqual([]);
+    expect(r.local[1].title).toMatch(/^本機改（衝突副本 \d{4}\/\d{2}\/\d{2} \d{2}:\d{2}）$/);
+    expect(r.toPush).toEqual(['copy1']);
     expect(r.notices).toHaveLength(1);
-    expect(r.notices[0]).toMatchObject({ kind: 'conflict-cloud-won', id: 'a' });
-    expect(r.notices[0].message).toContain('較新的版本');
+    expect(r.notices[0]).toMatchObject({ kind: 'conflict-copy', id: 'a' });
+    expect(r.notices[0].message).toContain('衝突副本');
   });
 
-  test('兩邊都改過、本機較晚：保留本機並上傳，提示', () => {
-    const r = run(
+  test('兩邊都改過、本機時鐘較晚也一樣：不再以裝置時鐘決定誰覆蓋誰', () => {
+    const r = runIds(
       [local('a', { title: '本機改', editedAt: 4000 })],
       [cloud('a', { title: '雲端改', editedAt: 3000 })],
       meta({ synced: { a: 1000 } }),
     );
-    expect(r.local[0].title).toBe('本機改');
-    expect(r.toPush).toEqual(['a']);
-    expect(r.notices[0].kind).toBe('conflict-local-won');
-  });
-
-  test('編輯時間完全相同但內容不同：雲端優先（兩個裝置都會收斂到同一份）', () => {
-    const r = run(
-      [local('a', { title: '本機', editedAt: 2000 })],
-      [cloud('a', { title: '雲端', editedAt: 2000 })],
-      meta({ synced: { a: 1000 } }),
-    );
-    expect(r.local[0].title).toBe('本機'); // 本機 2000 不小於雲端 2000
-    expect(r.toPush).toEqual(['a']);
+    expect(r.local[0].title).toBe('雲端改');
+    expect(r.local[1]).toMatchObject({ id: 'copy1', content: '<p>內容a</p>' });
+    expect(r.toPush).toEqual(['copy1']);
   });
 
   test('比同步紀錄更舊的雲端資料（延遲抵達的舊快照）不會蓋掉本機', () => {
@@ -176,10 +173,186 @@ describe('reconcile：兩邊都有', () => {
     expect(r.local[0].editedAt).toBe(NOW);
   });
 
-  test('從沒同步過、兩邊內容不同（例如重新安裝後同一個 id）：比編輯時間，沒編輯時間的本機視為 0', () => {
-    const r = run([{ id: 'a', title: '舊本機', content: '<p>x</p>' }], [cloud('a', { title: '雲端', editedAt: 2000 })], meta());
+  test('從沒同步過、兩邊內容不同（例如重新安裝後同一個 id）：兩邊都保留', () => {
+    const r = runIds([{ id: 'a', title: '舊本機', content: '<p>x</p>' }], [cloud('a', { title: '雲端', editedAt: 2000 })], meta());
     expect(r.local[0].title).toBe('雲端');
-    expect(r.notices[0].kind).toBe('conflict-cloud-won');
+    expect(r.local[1]).toMatchObject({ id: 'copy1', content: '<p>x</p>' });
+    expect(r.notices[0].kind).toBe('conflict-copy');
+  });
+});
+
+describe('reconcile：伺服器版本號（rev）', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+  test('單裝置：只有本機改、雲端版本號等於 baseRev，不算衝突，照常上傳', () => {
+    const r = runIds(
+      [local('a', { title: '改過', editedAt: 2000 })],
+      [cloud('a', { editedAt: 1000, rev: 3 })],
+      meta({ synced: { a: 1000 }, revs: { a: 3 } }),
+    );
+    expect(r.toPush).toEqual(['a']);
+    expect(r.local.map((n) => n.id)).toEqual(['a']);
+    expect(r.notices).toEqual([]);
+  });
+
+  test('單裝置：本機時鐘比雲端紀錄慢，只要版本號沒變就不算衝突', () => {
+    const r = runIds(
+      [local('a', { title: '改過', editedAt: 1500 })],
+      [cloud('a', { editedAt: 9000, rev: 3 })],
+      meta({ synced: { a: 1000 }, revs: { a: 3 }, seen: { a: 9000 } }),
+    );
+    expect(r.toPush).toEqual(['a']);
+    expect(r.notices).toEqual([]);
+  });
+
+  test('雲端版本號前進、本機沒改：取雲端版本並記下新的 rev，即使雲端 editedAt 比較舊', () => {
+    const r = runIds(
+      [local('a', { editedAt: 5000 })],
+      [cloud('a', { title: '別台改', editedAt: 100, rev: 4 })],
+      meta({ synced: { a: 5000 }, revs: { a: 3 } }),
+    );
+    expect(r.local[0].title).toBe('別台改');
+    expect(r.markRevs).toEqual({ a: 4 });
+    expect(r.notices).toEqual([]);
+  });
+
+  test('兩裝置衝突：雲端版本號前進、本機也改過 → 產生副本，兩邊內容都在（含 data:image）', () => {
+    const mine = `<p>本機</p><img src="${PNG}">`;
+    const r = runIds(
+      [local('a', { title: '筆記', content: mine, editedAt: 9000 })],
+      [cloud('a', { title: '筆記', content: '<p>雲端</p>', editedAt: 2000, rev: 4 })],
+      meta({ synced: { a: 1000 }, revs: { a: 3 } }),
+    );
+    expect(r.local).toHaveLength(2);
+    expect(r.local[0]).toMatchObject({ id: 'a', content: '<p>雲端</p>' });
+    expect(r.local[1]).toMatchObject({ id: 'copy1', content: mine, editedAt: NOW });
+    expect(r.local[1].title).toMatch(/^筆記（衝突副本 /);
+    expect(r.markRevs.a).toBe(4);
+    expect(r.toPush).toEqual(['copy1']);
+    expect(r.changedIds).toEqual(['a']);
+    expect(r.conflictCopies).toEqual([{ sourceId: 'a', id: 'copy1' }]);
+  });
+
+  test('副本不會再次觸發衝突：副本上傳後再比對一次，什麼都不用做', () => {
+    const first = runIds(
+      [local('a', { title: '本機', editedAt: 9000 })],
+      [cloud('a', { title: '雲端', rev: 4 })],
+      meta({ synced: { a: 1000 }, revs: { a: 3 } }),
+    );
+    const copy = first.local[1];
+    const m = meta({ synced: { a: first.markSynced.a, [copy.id]: copy.editedAt }, revs: { a: 4, [copy.id]: 1 } });
+    const second = runIds(first.local, [cloud('a', { title: '雲端', rev: 4 }), { ...copy, rev: 1, createdAtMs: 20 }], m);
+    expect(second.notices).toEqual([]);
+    expect(second.toPush).toEqual([]);
+    expect(second.changed).toBe(false);
+    expect(second.local.map((n) => n.id)).toEqual(['a', copy.id]);
+  });
+
+  test('舊資料沒有版本號：雲端 rev 視為 0，baseRev 0 時不會誤判成衝突', () => {
+    const r = runIds(
+      [local('a', { title: '改過', editedAt: 2000 })],
+      [cloud('a', { editedAt: 1000 })], // 沒有 rev 欄位
+      meta({ synced: { a: 1000 }, revs: { a: 0 } }),
+    );
+    expect(r.toPush).toEqual(['a']);
+    expect(r.notices).toEqual([]);
+  });
+
+  test('舊資料：同步紀錄與雲端都沒有版本號、內容相同時記下 rev 0，不產生副本', () => {
+    const r = runIds([local('a')], [cloud('a')], meta({ synced: { a: 1000 } }));
+    expect(r.markRevs).toEqual({ a: 0 });
+    expect(r.local).toHaveLength(1);
+    expect(r.notices).toEqual([]);
+  });
+
+  test('延遲抵達的舊快照（rev 比 baseRev 小）不算雲端變動，也不會把 rev 紀錄往回改', () => {
+    const r = runIds(
+      [local('a', { title: '新版', editedAt: 3000 })],
+      [cloud('a', { title: '舊版', rev: 2 })],
+      meta({ synced: { a: 3000 }, revs: { a: 5 } }),
+    );
+    expect(r.local[0].title).toBe('新版');
+    expect(r.notices).toEqual([]);
+    const same = runIds([local('a')], [cloud('a', { rev: 2 })], meta({ synced: { a: 1000 }, revs: { a: 5 } }));
+    expect(same.markRevs).toEqual({ a: 5 });
+  });
+
+  test('寫入被伺服器擋下後（baseRev = -1）：本機有改就另存副本，不丟本機版本', () => {
+    const r = runIds(
+      [local('a', { title: '本機', editedAt: 2000 })],
+      [cloud('a', { title: '雲端', rev: 1 })],
+      meta({ synced: { a: 1000 }, revs: { a: -1 } }),
+    );
+    expect(r.local.map((n) => n.title)).toEqual(['雲端', expect.stringMatching(/^本機（衝突副本 /)]);
+    expect(r.markRevs.a).toBe(1);
+  });
+
+  test('舊版前端改內容（rev 不變、editedAt 變新）：仍算雲端有變，本機沒改就取雲端，不會被本機蓋掉', () => {
+    const r = runIds(
+      [local('a', { editedAt: 1000 })],
+      [cloud('a', { title: '舊版前端改', editedAt: 3000, rev: 3 })],
+      meta({ synced: { a: 1000 }, revs: { a: 3 }, seen: { a: 1000 } }),
+    );
+    expect(r.local).toHaveLength(1);
+    expect(r.local[0].title).toBe('舊版前端改');
+    expect(r.toPush).toEqual([]);
+    expect(r.markSeen.a).toBe(3000);
+  });
+
+  test('舊版前端改內容（rev 不變）而本機也改過：產生副本，兩邊都在', () => {
+    const r = runIds(
+      [local('a', { title: '本機改', editedAt: 2000 })],
+      [cloud('a', { title: '舊版前端改', editedAt: 3000, rev: 3 })],
+      meta({ synced: { a: 1000 }, revs: { a: 3 } }),
+    );
+    expect(r.local.map((n) => n.title)).toEqual(['舊版前端改', expect.stringMatching(/^本機改（衝突副本 /)]);
+    expect(r.toPush).toEqual(['copy1']);
+  });
+
+  test('自己寫入時雲端 editedAt 被調高（裝置時鐘較慢）：seen 記的是雲端值，之後再改不會誤判衝突', () => {
+    const r = runIds(
+      [local('a', { title: '再改', editedAt: 1500 })],
+      [cloud('a', { title: '剛送出的', editedAt: 9000, rev: 4 })],
+      meta({ synced: { a: 1200 }, revs: { a: 4 }, seen: { a: 9000 } }),
+    );
+    expect(r.toPush).toEqual(['a']);
+    expect(r.notices).toEqual([]);
+  });
+
+  test('頁面被刪除後重建（rev 變小、editedAt 較新）、本機沒改過：直接取雲端並重設 baseRev，不產生副本', () => {
+    const r = runIds(
+      [local('a', { editedAt: 1000 })],
+      [cloud('a', { title: '重建後', editedAt: 4000, rev: 1 })],
+      meta({ synced: { a: 1000 }, revs: { a: 7 }, seen: { a: 1000 } }),
+    );
+    expect(r.local).toHaveLength(1);
+    expect(r.local[0].title).toBe('重建後');
+    expect(r.markRevs.a).toBe(1);
+    expect(r.notices).toEqual([]);
+  });
+
+  test('寫入被擋（baseRev = -1）但本機沒改過：直接取雲端，不產生副本', () => {
+    const r = runIds(
+      [local('a', { editedAt: 1000 })],
+      [cloud('a', { title: '雲端', rev: 1 })],
+      meta({ synced: { a: 1000 }, revs: { a: -1 } }),
+    );
+    expect(r.local).toHaveLength(1);
+    expect(r.local[0].title).toBe('雲端');
+    expect(r.markRevs.a).toBe(1);
+  });
+
+  test('雲端內容和本機相同（rev 變小或變大都一樣）：不產生副本，只更新紀錄', () => {
+    const r = runIds([local('a')], [cloud('a', { rev: 9 })], meta({ synced: { a: 1000 }, revs: { a: 2 } }));
+    expect(r.local).toHaveLength(1);
+    expect(r.notices).toEqual([]);
+    expect(r.markRevs.a).toBe(9);
+  });
+
+  test('衝突副本標題太長時截短原標題，整體不超過 100 字', () => {
+    const t = conflictCopyTitle({ title: '字'.repeat(100) }, NOW);
+    expect([...t].length).toBeLessThanOrEqual(NOTE_LIMITS.TITLE_CHARS);
+    expect(t).toContain('（衝突副本 ');
   });
 });
 

@@ -2,7 +2,10 @@ import { Search } from "lucide-react";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../../src/userServives/authContext";
-import { fetchSharedNoteById, deleteSharedNote, toggleNoteLike } from "../userServives/noteService";
+import {
+  fetchSharedNoteById, deleteSharedNote, toggleNoteLike, fetchMyNoteLikes, LEGACY_LIKE_PENDING,
+} from "../userServives/noteService";
+import { getNoteLikeCount, isNoteLikedBy } from "./noteLikes";
 import { NoteCardSkeleton } from "@components/ui/SkeletonShapes";
 import EmptyState from "@components/ui/EmptyState";
 import { REPORT_ALREADY_OR_DENIED, submitReport } from "../userServives/reportService";
@@ -71,9 +74,39 @@ export default function NoteShare() {
     });
   }, [pageNotes, keyword]);
 
+  // 「我是否按過讚」（F12）：按讚者清單不再存在公開的筆記文件裡，改查自己的
+  // sharedNotes/{id}/likes/{uid}。鍵是 `${uid}/${noteId}`，換帳號時不會沿用別人的結果。
+  const [myLikes, setMyLikes] = useState({});
+  // 已經送出查詢的鍵：同一則筆記不重複查（只在 effect 裡讀寫）
+  const requestedLikesRef = useRef(new Set());
+  const likeKey = (noteId) => `${myUid}/${noteId}`;
+  const modalNoteId = modalNote?.id;
+  const pageNoteIds = pageNotes.map((n) => n.id).join("|");
+  useEffect(() => {
+    if (!myUid) return undefined;
+    const requested = requestedLikesRef.current;
+    const ids = [...new Set([...(pageNoteIds ? pageNoteIds.split("|") : []), ...(modalNoteId ? [modalNoteId] : [])])]
+      .filter((noteId) => !requested.has(`${myUid}/${noteId}`));
+    if (ids.length === 0) return undefined;
+    ids.forEach((noteId) => requested.add(`${myUid}/${noteId}`));
+    let active = true;
+    fetchMyNoteLikes(ids, myUid).then((result) => {
+      if (!active) {
+        // 這次結果被丟掉（換頁／卸載），讓之後還能再查
+        ids.forEach((noteId) => requested.delete(`${myUid}/${noteId}`));
+        return;
+      }
+      const fetched = Object.fromEntries(Object.entries(result).map(([noteId, liked]) => [`${myUid}/${noteId}`, liked]));
+      // 已經有值的（例如剛按過讚）以畫面上的為準，不被較慢回來的查詢蓋掉
+      setMyLikes((prev) => ({ ...fetched, ...prev }));
+    }).catch((e) => console.error("Fetch my likes error:", e));
+    return () => { active = false; };
+  }, [pageNoteIds, modalNoteId, myUid]);
+  const setMyLike = (noteId, liked) => setMyLikes((prev) => ({ ...prev, [likeKey(noteId)]: liked }));
+
   const isMine = (note) => userData && note.uid === userData.uid;
   const likedByMe = (note) =>
-    userData ? (note.likedBy || []).includes(userData.uid) : false;
+    userData ? isNoteLikedBy(note, userData.uid, myLikes[likeKey(note.id)]) : false;
 
   const openModal = async (note) => {
     const myGeneration = ++modalGenerationRef.current;
@@ -112,30 +145,39 @@ export default function NoteShare() {
     if (pendingLikesRef.current.has(note.id)) return;
     pendingLikesRef.current.add(note.id);
 
-    const applyLikeState = (likes, likedBy) => {
-      setPageNotes((prev) => prev.map((n) => (n.id === note.id ? { ...n, likes, likedBy } : n)));
-      updateCurrentPageCache((notes) => notes.map((n) => (n.id === note.id ? { ...n, likes, likedBy } : n)));
-      setModalNote((prev) => (prev && prev.id === note.id ? { ...prev, likes, likedBy } : prev));
+    const applyLikeState = (likes, liked) => {
+      setPageNotes((prev) => prev.map((n) => (n.id === note.id ? { ...n, likes } : n)));
+      updateCurrentPageCache((notes) => notes.map((n) => (n.id === note.id ? { ...n, likes } : n)));
+      setModalNote((prev) => (prev && prev.id === note.id ? { ...prev, likes } : prev));
+      setMyLike(note.id, liked);
     };
 
     const already = likedByMe(note);
-    const optimisticLikedBy = already
-      ? (note.likedBy || []).filter((uid) => uid !== userData.uid)
-      : [...(note.likedBy || []), userData.uid];
-    applyLikeState(Math.max(0, optimisticLikedBy.length), optimisticLikedBy);
+    const prevLikes = getNoteLikeCount(note);
+    const prevLiked = myLikes[likeKey(note.id)];
+    applyLikeState(Math.max(0, prevLikes + (already ? -1 : 1)), !already);
 
     try {
-      // 用 transaction 讀伺服器上最新的 likedBy 再切換，不是自己算好絕對值整包
-      // 覆寫——不同分頁/裝置/使用者同時按讚才不會互相蓋掉對方剛寫入的結果。
-      const { likes, likedBy } = await toggleNoteLike(note.id, userData.uid);
-      applyLikeState(likes, likedBy);
+      // 用 transaction 讀伺服器上最新的讚數與自己的 likes/{uid} 再切換（F12），不是自己算好
+      // 絕對值整包覆寫——不同分頁/裝置/使用者同時按讚才不會互相蓋掉對方剛寫入的結果。
+      const { likes, liked } = await toggleNoteLike(note.id, userData.uid);
+      applyLikeState(likes, liked);
       // 愛心的狀態變化螢幕報讀器看不到，用公告補上（審查項 P2-99）
       // 依伺服器回傳的結果公告：transaction 是以伺服器最新狀態切換，點選前的快照可能已過期
-      announce(likedBy?.includes(userData.uid) ? "已按讚" : "已收回讚");
+      announce(liked ? "已按讚" : "已收回讚");
     } catch (e) {
       console.error("toggleLike error:", e);
-      applyLikeState(note.likes || 0, note.likedBy || []); // 回滾成點選前的狀態
-      showToast("操作失敗，請稍後再試");
+      // 回滾成點選前的狀態
+      setPageNotes((prev) => prev.map((n) => (n.id === note.id ? { ...n, likes: note.likes } : n)));
+      updateCurrentPageCache((notes) => notes.map((n) => (n.id === note.id ? { ...n, likes: note.likes } : n)));
+      setModalNote((prev) => (prev && prev.id === note.id ? { ...prev, likes: note.likes } : prev));
+      setMyLikes((prev) => {
+        const next = { ...prev };
+        if (prevLiked === undefined) delete next[likeKey(note.id)];
+        else next[likeKey(note.id)] = prevLiked;
+        return next;
+      });
+      showToast(e?.code === LEGACY_LIKE_PENDING ? "按讚資料更新中，請稍後再試" : "操作失敗，請稍後再試");
     } finally {
       pendingLikesRef.current.delete(note.id);
     }
@@ -334,13 +376,21 @@ export default function NoteShare() {
       </div>
 
       {/* 未發布筆記狀態 */}
-      {isMyTab && !myUid && (
-        <EmptyState title="請先登入以查看你曾發布的筆記">
-          <p>登入後，你在「寫筆記」分享出去的筆記會列在這裡。</p>
-        </EmptyState>
+      {/* 列表查詢需要登入（F12）；未登入時單筆分享連結照常能開，列表改顯示登入提示 */}
+      {!myUid && (
+        isMyTab ? (
+          <EmptyState title="請先登入以查看你曾發布的筆記">
+            <p>登入後，你在「寫筆記」分享出去的筆記會列在這裡。</p>
+          </EmptyState>
+        ) : (
+          <EmptyState title="登入後即可瀏覽大家分享的筆記"
+            actions={<Link to="/login" className="yy-btn-outline">前往登入</Link>}>
+            <p>分享連結開啟的單篇筆記不需要登入；瀏覽完整的分享列表請先登入。</p>
+          </EmptyState>
+        )
       )}
       {pageError && <div className="ns-empty">{pageError}</div>}
-      {!pageError && !loadingPage && pageNotes.length === 0 && !(isMyTab && !myUid) && (
+      {!pageError && !loadingPage && pageNotes.length === 0 && Boolean(myUid) && (
         <EmptyState title={isMyTab ? "你還沒有分享過筆記" : "目前沒有可顯示的分享筆記"}
           actions={<Link to="/note" className="yy-btn-outline">前往寫筆記</Link>}>
           <p>{isMyTab ? "在「寫筆記」寫好一篇後按分享，就會出現在這裡。" : "到「寫筆記」寫好一篇後按分享，第一篇就會出現在這裡。"}</p>

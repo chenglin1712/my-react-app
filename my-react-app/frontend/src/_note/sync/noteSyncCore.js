@@ -7,10 +7,19 @@
  * 名詞：
  * - 本機筆記 { id, title, content, editedAt? }：editedAt 是使用者在這個裝置上最後編輯的
  *   時間（毫秒）。只有雲端同步開啟後才會寫入；沒有 editedAt 的舊筆記視為 0。
- * - 雲端筆記 { id, title, content, editedAt, createdAtMs }。
+ * - 雲端筆記 { id, title, content, editedAt, rev, createdAtMs }。rev 是伺服器版本號：每次寫入
+ *   都在交易裡 +1（規則保證只能 +1），所以可以拿來判斷「雲端在我上次同步之後有沒有被別人改過」，
+ *   不必比較各裝置自己的時鐘。舊文件沒有 rev，視為 0。
  * - 同步紀錄 meta：
  *     synced        { [id]: 上次成功同步時的 editedAt }，有值代表「這一頁雲端和這個裝置同步過」。
+ *     revs          { [id]: 上次同步時看到的雲端 rev }（baseRev）。舊的同步紀錄沒有這一欄，
+ *                   那幾頁暫時沿用 editedAt 判斷，下一次成功寫入或比對後就會補上。
+ *     seen          { [id]: 上次同步時看到的雲端 editedAt }。舊版前端改內容不會加 rev，
+ *                   所以 rev 沒變、但雲端 editedAt 比這個新，也算雲端有變。沒有時用 synced。
  *     pendingDeletes [id]，使用者在這裡明確刪除、還沒從雲端刪掉的頁。
+ *
+ * 衝突（兩邊都改過）時不丟任何一邊：雲端版本（伺服器上較新的正本）留在原頁，
+ * 這個裝置的版本另存成一頁「衝突副本」，內容原封不動，讓使用者自己合併。
  *
  * 刪除一律「明確」才會影響雲端：只有使用者按了刪除（記進 pendingDeletes）才會刪雲端的頁。
  * 本機筆記因為任何原因不見（localStorage 損毀被重置、清除網站資料後只剩同步紀錄）時，
@@ -78,6 +87,28 @@ function fromCloud(cloud) {
   return { id: cloud.id, title: cloud.title || '', content: cloud.content || '<p></p>', editedAt: cloud.editedAt };
 }
 
+const cloudRev = (cloud) => (Number.isInteger(cloud?.rev) && cloud.rev > 0 ? cloud.rev : 0);
+
+function defaultMakeId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function formatStamp(ms) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/** 衝突副本的標題：「原標題（衝突副本 2026/12/08 14:30）」，原標題太長時截短，整體不超過雲端的標題上限。 */
+export function conflictCopyTitle(note, now) {
+  const suffix = `（衝突副本 ${formatStamp(now)}）`;
+  const room = NOTE_LIMITS.TITLE_CHARS - [...suffix].length;
+  const base = [...noteTitle(note)].slice(0, Math.max(room, 0)).join('');
+  return `${base}${suffix}`;
+}
+
 /** 哪些本機頁還有沒送上去的修改。failed 紀錄過、且之後沒再編輯的頁先略過，避免一直重試同一個失敗。 */
 export function findUnsyncedIds(local, meta) {
   const synced = meta?.synced || {};
@@ -106,23 +137,39 @@ export function findUnsyncedIds(local, meta) {
  *   toPush: string[],       需要上傳的頁 id
  *   toDelete: string[],     需要從雲端刪除的頁 id（使用者在本機明確刪除的）
  *   markSynced: object,     { id: editedAt } 這些頁現在確定和雲端一致
- *   forgetSynced: string[], 不再視為同步過的頁
+ *   markRevs: object,       { id: rev } 這些頁現在看到的雲端版本號（下次寫入時的 baseRev）
+ *   markSeen: object,       { id: editedAt } 這些頁現在看到的雲端 editedAt（偵測不會加 rev 的舊版前端）
+ *   forgetSynced: string[], 不再視為同步過的頁（rev 紀錄也一併忘掉）
+ *   conflictCopies: {sourceId,id}[], 這一輪因衝突另存的副本頁
  *   clearPending: string[], 已經不需要再刪的 pendingDeletes
  *   notices: {kind,id,message}[]
  * }}
  */
-export function reconcile({ local, cloud, meta, now = Date.now() }) {
+export function reconcile({ local, cloud, meta, now = Date.now(), makeId = defaultMakeId }) {
   const synced = meta?.synced || {};
+  const revs = meta?.revs || {};
+  const seen = meta?.seen || {};
   const pending = new Set(meta?.pendingDeletes || []);
   const cloudById = new Map(cloud.map((c) => [c.id, c]));
   const localIds = new Set(local.map((n) => n.id));
 
   const out = {
     local: [], changed: false, changedIds: [], toPush: [], toDelete: [],
-    markSynced: {}, forgetSynced: [], clearPending: [], notices: [],
+    markSynced: {}, markRevs: {}, markSeen: {}, forgetSynced: [], clearPending: [], notices: [], conflictCopies: [],
   };
   const notice = (kind, note, message) => out.notices.push({ kind, id: note.id, message });
-  const takeCloud = (c) => { out.markSynced[c.id] = c.editedAt; out.changedIds.push(c.id); out.changed = true; return fromCloud(c); };
+  // 記下看到的雲端版本號與雲端 editedAt；延遲抵達的舊快照（rev 較小）不能把紀錄往回改。
+  // reset 為 true（頁面被刪除後重建，rev 從 1 重新開始）時直接改成雲端現在的值。
+  const markRev = (c, reset = false) => {
+    const rev = cloudRev(c);
+    const known = revs[c.id];
+    const knownSeen = seen[c.id];
+    out.markRevs[c.id] = !reset && Number.isInteger(known) && known > rev ? known : rev;
+    out.markSeen[c.id] = !reset && typeof knownSeen === 'number' && knownSeen > c.editedAt ? knownSeen : c.editedAt;
+  };
+  const takeCloud = (c, reset = false) => {
+    out.markSynced[c.id] = c.editedAt; markRev(c, reset); out.changedIds.push(c.id); out.changed = true; return fromCloud(c);
+  };
 
   for (const note of local) {
     const c = cloudById.get(note.id);
@@ -154,6 +201,7 @@ export function reconcile({ local, cloud, meta, now = Date.now() }) {
       // 內容一樣：編輯時間取較晚的，延遲抵達的舊快照不能把本機的編輯時間往回改。
       const latest = Math.max(edited, c.editedAt);
       out.markSynced[note.id] = latest;
+      markRev(c);
       if (note.editedAt !== latest) {
         out.local.push({ ...note, editedAt: latest });
         out.changed = true;
@@ -164,25 +212,50 @@ export function reconcile({ local, cloud, meta, now = Date.now() }) {
     }
 
     // 雲端比上次同步時更新，才算「雲端有變動」；比紀錄更舊的雲端版本是延遲抵達的舊資料，忽略。
-    const cloudChanged = base === undefined || c.editedAt > base;
+    // - 有 baseRev：rev 前進「或」雲端 editedAt 比上次看到的新，就算雲端有變。後者是為了舊版前端：
+    //   它改內容時不會把 rev 加一，只看 rev 會把它的修改當成沒變而蓋掉。
+    // - rev 比 baseRev 小：頁面被刪除後重建（rev 從 1 重來）或延遲的舊快照。只看 editedAt；
+    //   有變就把 baseRev 直接改成雲端現在的值（reset），本機沒改過就直接取雲端，不產生副本。
+    // - baseRev 為 -1：上次寫入時伺服器已經確認雲端和基準不同（見 useCloudNoteSync 的 stale 處理）。
+    // - 舊的同步紀錄沒有 baseRev：沿用比 editedAt。
+    const baseRev = revs[note.id];
+    const seenEdited = typeof seen[note.id] === 'number' ? seen[note.id] : base;
+    const rev = cloudRev(c);
+    let cloudChanged;
+    let reset = false;
+    if (base === undefined || baseRev === -1) {
+      cloudChanged = true;
+      reset = baseRev === -1;
+    } else if (Number.isInteger(baseRev) && rev < baseRev) {
+      cloudChanged = c.editedAt > seenEdited;
+      reset = cloudChanged;
+    } else if (Number.isInteger(baseRev)) {
+      cloudChanged = rev > baseRev || c.editedAt > seenEdited;
+    } else {
+      cloudChanged = c.editedAt > base;
+    }
     // 本機有沒送出的修改。編輯時間沒動、但內容和雲端不同（例如同步關閉期間改過）也當成有修改。
+    // 本機自上次同步後沒改過（edited <= base）就代表本機內容等於基準內容，只取雲端，不算衝突。
     const dirty = base === undefined || edited > base || !cloudChanged;
 
     if (!dirty && cloudChanged) {
-      out.local.push(takeCloud(c));
+      out.local.push(takeCloud(c, reset));
     } else if (dirty && !cloudChanged) {
       const stamped = edited > base ? note : { ...note, editedAt: now };
       if (stamped !== note) out.changed = true;
       out.local.push(stamped);
       out.toPush.push(note.id);
-    } else if (c.editedAt > edited) {
-      // 兩邊都改過：以較晚編輯的為準。
-      out.local.push(takeCloud(c));
-      notice('conflict-cloud-won', note, `「${noteTitle(note)}」在另一個裝置有較新的修改，已更新為較新的版本。`);
+    } else if (isBlankNote(note)) {
+      // 本機這一頁是空白的：沒有東西需要另存，直接取雲端版本。
+      out.local.push(takeCloud(c, reset));
     } else {
-      out.local.push(note);
-      out.toPush.push(note.id);
-      notice('conflict-local-won', note, `「${noteTitle(note)}」在另一個裝置也被修改過，已保留這個裝置較新的版本。`);
+      // 兩邊都改過：雲端（伺服器上的正本）留在原頁，這個裝置的版本完整另存成衝突副本，不丟任何一邊。
+      out.local.push(takeCloud(c, reset));
+      const copy = { ...note, id: makeId(), title: conflictCopyTitle(note, now), editedAt: now };
+      out.local.push(copy);
+      out.toPush.push(copy.id);
+      out.conflictCopies.push({ sourceId: note.id, id: copy.id });
+      notice('conflict-copy', note, `「${noteTitle(note)}」在另一個裝置也被修改過。原頁已更新為雲端的版本，這個裝置上的修改另存為「${copy.title}」，請自行合併。`);
     }
   }
 

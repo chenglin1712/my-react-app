@@ -68,7 +68,7 @@ export default function MobileWordFilterOffcanvas({
         {activeCount > 0 ? <>篩選 / 排序（<span className="wf-trigger-count">{activeCount}</span>）</> : '篩選 / 排序'}
       </Button>
 
-      <Offcanvas show={show} onHide={handleCancel} placement="end">
+      <Offcanvas show={show} onHide={handleCancel} placement="end" className="yy-drawer" backdropClassName="yy-drawer-backdrop">
         <Offcanvas.Header closeButton>
           <Offcanvas.Title>篩選 / 排序選項</Offcanvas.Title>
         </Offcanvas.Header>

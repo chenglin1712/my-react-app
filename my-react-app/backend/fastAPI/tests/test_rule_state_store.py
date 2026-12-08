@@ -131,7 +131,8 @@ class TestMemoryStore:
         store.apply("u", "amis", "n1", _bump(A))
         called = []
         applied, result = store.apply("u", "amis", "n1", lambda st: called.append(1))
-        assert (applied, result, called) == (False, None, [])
+        # 稽核 BE4-10：重複的 nonce 不套用，但會拿回第一次記下的摘要（讓重送的請求能補寫研究事件）
+        assert (applied, called) == (False, []) and set(result) == {"before", "after"}
         assert store.load("u", "amis").skills[A]["n"] == 1 and store.load("u", "amis").revision == 1
 
     def test_a_nonce_stays_consumed_for_its_whole_lifetime_even_when_the_store_is_flooded(self):
@@ -146,7 +147,7 @@ class TestMemoryStore:
             except S.StoreFull:
                 pass
         assert accepted == S.MAX_NONCES - 1                       # 滿了之後的更新都被拒絕
-        assert store.apply("u", "amis", "victim", _bump(A), far) == (False, None)
+        assert store.apply("u", "amis", "victim", _bump(A), far)[0] is False
         assert store.load("u", "amis").skills[A]["n"] == 1
 
     def test_an_expired_nonce_can_be_reused_because_its_token_is_dead_anyway(self):

@@ -5,32 +5,58 @@ import useAuthorizedAudioPlayback from "../../hooks/useAuthorizedAudioPlayback";
 import { playCorrectSound } from "../../utils/correctSound";
 import { announce } from "../../utils/announce";
 
-export default function SentenceFill({ question, selected, checked, onSelect, onConfirm }) {
+export default function SentenceFill({ question, selected, checked, onSelect, onConfirm, onGrade }) {
   const [result, setResult] = useState("");
   const { playAudio, stopAudio } = useAuthorizedAudioPlayback();
+  // 稽核 BE4-11：規則熟練度功能開啟時，題目不附正解（serverGraded），按「確認」才送到伺服器判分，
+  // 正解、錯誤形說明、整句音檔都由回應帶回。沒有 serverGraded 的題目照舊在前端判分。
+  const serverGraded = !!question.serverGraded;
+  const [graded, setGraded] = useState(null);
+  const [grading, setGrading] = useState(false);
+  const [gradeError, setGradeError] = useState("");
+  const answerWord = serverGraded ? graded?.answer : question.answer;
+  const sentenceAudio = question.tayal.audio || graded?.audio || null;
 
   const handleSelect = (word) => {
     const newSelection = selected === word ? null : word;
     onSelect(newSelection);
   };
 
-  const handleConfirm = () => {
-    stopAudio();
-    const isCorrect = selected === question.answer;
+  const finish = (isCorrect, correctAnswer) => {
     setResult(isCorrect ? "correct" : "wrong");
     onSelect?.({
       result: isCorrect,
       userAnswer: selected,
-      correctAnswer: question.answer,
+      correctAnswer,
       question: question.tayal.sentence,
       answer: question.options,
     });
     onConfirm?.(true);
     // FE4-04：確認鈕按下後被結果文字取代，報讀器不會自己念出新出現的結果；用全站常駐的
     // live region 公告對錯與正確答案（臨時渲染的 role=status 很多報讀器不念，見 utils/announce.js）。
-    announce(isCorrect ? `正確。正確答案：${question.answer}` : `錯誤。正確答案：${question.answer}`);
+    announce(isCorrect ? `正確。正確答案：${correctAnswer}` : `錯誤。正確答案：${correctAnswer}`);
     if (isCorrect) {
       playCorrectSound();
+    }
+  };
+
+  const handleConfirm = async () => {
+    stopAudio();
+    if (!serverGraded) {
+      finish(selected === question.answer, question.answer);
+      return;
+    }
+    if (grading || !onGrade) return;
+    setGrading(true);
+    setGradeError("");
+    try {
+      const outcome = await onGrade(selected);
+      setGraded(outcome);
+      finish(!!outcome.correct, outcome.answer);
+    } catch {
+      setGradeError("判分失敗，請檢查網路後再按一次「確認」。");
+    } finally {
+      setGrading(false);
     }
   };
 
@@ -40,19 +66,20 @@ export default function SentenceFill({ question, selected, checked, onSelect, on
 
   // 只顯示真的出現在選項裡的錯誤形說明（後端沒帶 distractorNotes 就是原本的隨機干擾項，什麼都不多顯示）。
   const optionWords = new Set((question.options || []).map((opt) => opt.word));
-  const distractorNotes = Object.entries(question.distractorNotes || {}).filter(([word]) => optionWords.has(word));
+  const notesSource = serverGraded ? graded?.notes : question.distractorNotes;
+  const distractorNotes = Object.entries(notesSource || {}).filter(([word]) => optionWords.has(word));
 
   const getOptionClass = (word) => {
     if (!checked) return chosenWord === word ? "selected" : "";
-    if (word === question.answer) return "correct";
-    if (chosenWord === word && word !== question.answer) return "wrong";
+    if (word === answerWord) return "correct";
+    if (chosenWord === word && word !== answerWord) return "wrong";
     return "";
   };
 
   // FE4-03：確認後選項的對錯原本只靠顏色，補上報讀器念得到的文字。
   const getOptionStatusText = (word) => {
     if (!checked) return "";
-    if (word === question.answer) return chosenWord === word ? "（你的答案，正確）" : "（正確答案）";
+    if (word === answerWord) return chosenWord === word ? "（你的答案，正確）" : "（正確答案）";
     if (chosenWord === word) return "（你的答案，錯誤）";
     return "";
   };
@@ -64,11 +91,11 @@ export default function SentenceFill({ question, selected, checked, onSelect, on
       </h5>
       <h2 className="fw-bolder mb-4" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
         {question.tayal.sentence}
-        {question.tayal.audio && (
+        {sentenceAudio && (
           <button
             type="button"
             className="quiz-audio-btn"
-            onClick={() => playAudio(question.tayal.audio)}
+            onClick={() => playAudio(sentenceAudio)}
             aria-label="播放句子語音"
           >
             <CirclePlay size={20} className="yy-icon yy-text-blue" aria-hidden="true" />
@@ -106,9 +133,12 @@ export default function SentenceFill({ question, selected, checked, onSelect, on
       </div>
 
       {!checked ? (
-        <button type="button" onClick={handleConfirm} className="confirm-btn" disabled={!selected}>
-          <Check />&nbsp;確認
-        </button>
+        <>
+          <button type="button" onClick={handleConfirm} className="confirm-btn" disabled={!selected || grading}>
+            <Check />&nbsp;{grading ? "判分中…" : "確認"}
+          </button>
+          {gradeError && <p className="yy-text-danger mt-2" role="alert">{gradeError}</p>}
+        </>
       ) : (
         <>
           {result === "correct" ? (
@@ -117,7 +147,7 @@ export default function SentenceFill({ question, selected, checked, onSelect, on
             <h4 className="fw-bolder mb-4 yy-text-danger"><CircleX />&nbsp;  錯誤</h4>
           )}
           <h4 className="fw-bolder mb-4 ">
-            正確答案：{question.answer}
+            正確答案：{answerWord}
           </h4>
           {distractorNotes.length > 0 && (
             <div className="text-start mx-auto mb-4" style={{ maxWidth: "32rem" }}>

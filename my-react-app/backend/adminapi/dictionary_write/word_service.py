@@ -77,7 +77,10 @@ def apply_word_tree(db: Session, payload: dict, word_id: str | None = None, expe
 
     for field in _WORD_SCALAR_FIELDS:
         if field in payload:
-            setattr(word, field, payload.get(field))
+            value = payload.get(field)
+            if field == "name" and isinstance(value, str):
+                value = value.strip()  # 新寫入的詞形前後空白一律去除（BE2b-15）
+            setattr(word, field, value)
     db.flush()  # 確保新建時 word.id 已確定，後面的子表才能引用
 
     _validate_taxonomy_ids(db, m.Source, payload.get("source_ids"), "資料來源")

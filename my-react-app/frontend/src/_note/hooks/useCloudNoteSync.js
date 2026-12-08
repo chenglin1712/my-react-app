@@ -39,7 +39,8 @@ const FAILURE_MESSAGES = {
 /**
  * 雲端筆記同步（D-2／D-3）。本機（localStorage）永遠是第一手的資料，雲端是備份與跨裝置的來源：
  * - 停止輸入約 2 秒後把有修改的頁寫上雲端；離開頁面、切到背景時立刻寫。
- * - 即時監聽雲端：別的裝置的修改會合併進來，兩邊都改同一頁以最後編輯的為準並提示（見 noteSyncCore）。
+ * - 即時監聽雲端：別的裝置的修改會合併進來；兩邊都改同一頁時以伺服器版本號（rev）判定衝突，
+ *   雲端版本留在原頁、這裡的版本另存成衝突副本並提示（見 noteSyncCore）。
  * - 第一次開啟時，把本機舊筆記一頁一頁上傳；內嵌的 Base64 圖片先轉成 Cloudinary 網址。
  *   轉換、上傳、從伺服器讀回確認都成功之前，本機副本完全不動；失敗的頁面留在本機並標示，可重試與匯出。
  *
@@ -177,7 +178,9 @@ export function useCloudNoteSync({
 
       let saved;
       try {
-        saved = await r.saveNote(database, u, { id, title: note.title || '', content, editedAt: note.editedAt });
+        saved = await r.saveNote(database, u, {
+          id, title: note.title || '', content, editedAt: note.editedAt, baseRev: meta.revs?.[id],
+        });
       } catch (err) {
         assertAlive(ctx);
         handleOperationError(ctx, err, note);
@@ -186,16 +189,29 @@ export function useCloudNoteSync({
       assertAlive(ctx);
 
       if (saved?.stale) {
-        // 雲端已經有更晚編輯的版本，沒有寫入。把雲端版本記下來，下一輪比對時會取較新的那份。
+        // 雲端在這個裝置上次同步之後被別的裝置改過，沒有寫入。把雲端版本記下來，
+        // 下一輪比對時會判定為衝突：雲端版本留在原頁、這裡的版本另存成衝突副本。
         cloudRef.current?.set(id, saved.cloud);
+        // 伺服器剛在交易裡確認過雲端和這裡的基準不同（包括版本號反而變小：這一頁被刪掉又重新建立過）。
+        // 基準作廢（-1 代表「任何雲端版本都算較新」）：下一輪本機沒改過就直接取雲端，本機有改才另存衝突副本，
+        // 不會一直重送、一直被擋，也不會把任何一邊丟掉。
+        if (!meta.revs) meta.revs = {};
+        meta.revs[id] = -1;
         rerunRef.current = true;
         return 'stale';
       }
 
       meta.synced[id] = note.editedAt;
+      if (!meta.revs) meta.revs = {};
+      if (!meta.seen) meta.seen = {};
+      if (Number.isInteger(saved?.rev)) meta.revs[id] = saved.rev;
+      // 雲端實際存的 editedAt（規則只能前進，可能比本機的大）；之後雲端 editedAt 比它新才算別人改過。
+      const cloudEditedAt = typeof saved?.editedAt === 'number' ? saved.editedAt : note.editedAt;
+      meta.seen[id] = cloudEditedAt;
       delete meta.failed[id];
       cloudRef.current?.set(id, {
-        id, title: note.title || '', content, editedAt: note.editedAt, createdAtMs: 0,
+        id, title: note.title || '', content, editedAt: cloudEditedAt,
+        rev: Number.isInteger(saved?.rev) ? saved.rev : (meta.revs[id] ?? 0), createdAtMs: 0,
       });
 
       if (!readNote()) {
@@ -260,7 +276,13 @@ export function useCloudNoteSync({
     const result = reconcile({ local, cloud: [...cloudRef.current.values()], meta, now: ctx.now() });
     if (result.changed) deps.current.applyExternalChange(() => result.local);
     Object.assign(meta.synced, result.markSynced);
-    result.forgetSynced.forEach((id) => { delete meta.synced[id]; delete meta.failed[id]; });
+    if (!meta.revs) meta.revs = {};
+    if (!meta.seen) meta.seen = {};
+    Object.assign(meta.revs, result.markRevs);
+    Object.assign(meta.seen, result.markSeen);
+    result.forgetSynced.forEach((id) => {
+      delete meta.synced[id]; delete meta.revs[id]; delete meta.seen[id]; delete meta.failed[id];
+    });
     if (result.clearPending.length) {
       meta.pendingDeletes = meta.pendingDeletes.filter((id) => !result.clearPending.includes(id));
     }
@@ -295,6 +317,8 @@ export function useCloudNoteSync({
         assertAlive(ctx);
         cloudRef.current?.delete(id);
         delete meta.synced[id];
+        if (meta.revs) delete meta.revs[id];
+        if (meta.seen) delete meta.seen[id];
         meta.pendingDeletes = meta.pendingDeletes.filter((x) => x !== id);
         delete meta.failed[id];
       }
