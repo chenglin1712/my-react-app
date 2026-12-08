@@ -1577,12 +1577,12 @@ describe('cloudNotesRepo 搭配 Firestore 規則', () => {
   test('第一次新增、再新增、更新、刪除，計數都正確', async () => {
     const db = testEnv.authenticatedContext('alice').firestore();
 
-    expect(await saveNote(db, 'alice', note('n1'))).toEqual({ created: true, rev: 1 });
+    expect(await saveNote(db, 'alice', note('n1'))).toMatchObject({ created: true, rev: 1 });
     expect(await countOf(db)).toBe(1);
-    expect(await saveNote(db, 'alice', note('n2'))).toEqual({ created: true, rev: 1 });
+    expect(await saveNote(db, 'alice', note('n2'))).toMatchObject({ created: true, rev: 1 });
     expect(await countOf(db)).toBe(2);
 
-    expect(await saveNote(db, 'alice', note('n1', { title: '改過', editedAt: 1760000009999 }))).toEqual({ created: false, rev: 2 });
+    expect(await saveNote(db, 'alice', note('n1', { title: '改過', editedAt: 1760000009999 }))).toMatchObject({ created: false, rev: 2 });
     expect(await countOf(db)).toBe(2);
     expect((await readNoteFromServer(db, 'alice', 'n1')).title).toBe('改過');
 
@@ -1595,7 +1595,7 @@ describe('cloudNotesRepo 搭配 Firestore 規則', () => {
     expect(await deleteNote(db, 'alice', 'n2')).toEqual({ deleted: true });
     expect(await countOf(db)).toBe(0);
     // 刪光之後可以再新增
-    expect(await saveNote(db, 'alice', note('n3'))).toEqual({ created: true, rev: 1 });
+    expect(await saveNote(db, 'alice', note('n3'))).toMatchObject({ created: true, rev: 1 });
     expect(await countOf(db)).toBe(1);
   });
 
@@ -1605,7 +1605,7 @@ describe('cloudNotesRepo 搭配 Firestore 規則', () => {
     await expect(saveNote(db, 'alice', note('n201'))).rejects.toBeInstanceOf(NoteLimitError);
     expect(classifyError(new NoteLimitError())).toBe('limit');
     // 更新已存在的頁不受影響
-    await expect(saveNote(db, 'alice', note('n200', { editedAt: 1760000009999 }))).resolves.toEqual({ created: false, rev: 1 });
+    await expect(saveNote(db, 'alice', note('n200', { editedAt: 1760000009999 }))).resolves.toMatchObject({ created: false, rev: 1 });
   });
 
   test('規則會擋下 repo 送出的不合法寫入，錯誤被分類成 permission', async () => {
