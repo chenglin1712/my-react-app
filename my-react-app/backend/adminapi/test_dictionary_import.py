@@ -819,3 +819,43 @@ class ImportStateTransitionLockTest(DictionaryDbTestCase):
             self.assertEqual(
                 _post_json(self.client, f'/adminapi/dictionary/import/{job_id}/reject/', headers,
                            {"review_comment": "再退一次"}).status_code, 409)
+
+
+class WordNameWhitespaceTest(DictionaryDbTestCase):
+    """BE2b-15：新寫入的詞形前後空白一律 strip；匯入比對以 trim 後的值對應既有詞條。"""
+
+    def setUp(self):
+        super().setUp()
+        self.tribe_id = self.seed_tribe(tribe_id=_TAYAL.id, name=_TAYAL.full_name, slug=_TAYAL.slug)
+
+    def test_apply_word_tree_strips_name(self):
+        from . import dictionary_write as dw
+
+        with dictionary_write_session() as db:
+            word_id = dw.apply_word_tree(db, {"tribe_id": self.tribe_id, "name": "  huzil 	"}, word_id=None)
+        db = connect_module.SessionLocal()
+        try:
+            self.assertEqual(db.query(m.Word.name).filter(m.Word.id == word_id).scalar(), "huzil")
+        finally:
+            db.close()
+
+    def test_blank_name_still_rejected(self):
+        from .dictionary_serializers import validate_word_tree_payload
+
+        for blank in ("", "   "):
+            _cleaned, errors = validate_word_tree_payload({"tribe_id": self.tribe_id, "name": blank})
+            self.assertIn("name", errors)
+
+    def test_import_matches_existing_word_with_trailing_space_as_update(self):
+        from adminapi.dictionary_import.import_resolver import resolve_import_bundle
+
+        self.seed_word(word_id="old-1", tribe_id=self.tribe_id, name="huzil ")
+        db = connect_module.SessionLocal()
+        try:
+            report = resolve_import_bundle(db, self.tribe_id, [{"name": " huzil  "}])
+        finally:
+            db.close()
+        item = report["items"][0]
+        self.assertEqual(item["action"], "update")
+        self.assertEqual(item["word_id"], "old-1")
+        self.assertEqual(item["payload"]["name"], "huzil")

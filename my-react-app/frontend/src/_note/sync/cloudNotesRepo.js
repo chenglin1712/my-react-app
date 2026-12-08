@@ -30,6 +30,8 @@ function toCloudNote(snapshotDoc) {
     title: typeof data.title === "string" ? data.title : "",
     content: typeof data.content === "string" ? data.content : "",
     editedAt: typeof data.editedAt === "number" ? data.editedAt : 0,
+    // 伺服器版本號：舊文件沒有這一欄，視為 0
+    rev: Number.isInteger(data.rev) && data.rev > 0 ? data.rev : 0,
     createdAtMs: data.createdAt?.toMillis?.() ?? 0,
   };
 }
@@ -54,32 +56,46 @@ export function subscribeNotes(db, uid, callback, onError) {
 
 /**
  * 寫入一頁。已存在就更新；不存在就新增，並在同一個交易裡把計數加一（超過上限會丟 NoteLimitError）。
- * @returns {Promise<{created: boolean}>}
+ *
+ * baseRev 是這個裝置上次同步時看到的雲端版本號（rev）。雲端現在的 rev 和它不同，代表在那之後
+ * 有別的裝置寫過：不寫入，回傳 stale 讓呼叫端去比對（會另存衝突副本，不會覆蓋任何一邊）。
+ * 交易保證「讀 rev、比對、寫 rev+1」是原子的。沒有 baseRev（舊的同步紀錄）時沿用 editedAt 判斷。
+ *
+ * @returns {Promise<{created: boolean, rev?: number, editedAt?: number, stale?: boolean, cloud?: object}>}
+ *   editedAt 是實際寫進雲端的值（可能因規則「只能前進」而比傳入的大）。
  */
-export function saveNote(db, uid, { id, title, content, editedAt }) {
+export function saveNote(db, uid, { id, title, content, editedAt, baseRev }) {
   return runTransaction(db, async (tx) => {
     const ref = noteRef(db, uid, id);
     const existing = await tx.get(ref);
     if (existing.exists()) {
-      // 雲端已經有更晚編輯的版本（例如另一台裝置先送出）：不寫入，把雲端版本交還給呼叫端去合併，
-      // 避免舊版本覆蓋新版本。規則也有同樣的限制（editedAt 只能前進）。
       const current = existing.data();
-      if (typeof current.editedAt === "number" && current.editedAt > editedAt) {
+      const currentRev = Number.isInteger(current.rev) && current.rev > 0 ? current.rev : 0;
+      const currentEditedAt = typeof current.editedAt === "number" ? current.editedAt : 0;
+      if (Number.isInteger(baseRev)) {
+        if (currentRev !== baseRev) return { created: false, stale: true, cloud: toCloudNote(existing) };
+      } else if (currentEditedAt > editedAt) {
+        // 舊的同步紀錄沒有 baseRev：雲端已經有更晚編輯的版本，不寫入，交還給呼叫端去合併。
         return { created: false, stale: true, cloud: toCloudNote(existing) };
       }
-      tx.update(ref, { title, content, updatedAt: serverTimestamp(), editedAt });
-      return { created: false };
+      const rev = currentRev + 1;
+      // 規則要求 editedAt 只能前進；版本號已經確認沒有人改過，裝置時鐘較慢也不該因此寫不進去。
+      const writtenEditedAt = Math.max(editedAt, currentEditedAt);
+      tx.update(ref, {
+        title, content, updatedAt: serverTimestamp(), editedAt: writtenEditedAt, rev,
+      });
+      return { created: false, rev, editedAt: writtenEditedAt };
     }
     const summary = await tx.get(indexRef(db, uid));
     const count = summary.exists() ? summary.data().count : 0;
     if (count >= NOTE_LIMITS.MAX_NOTES) throw new NoteLimitError();
     tx.set(ref, {
-      title, content, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), editedAt,
+      title, content, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), editedAt, rev: 1,
     });
     tx.set(indexRef(db, uid), {
       count: count + 1, lastOp: "create", lastId: id, updatedAt: serverTimestamp(),
     });
-    return { created: true };
+    return { created: true, rev: 1, editedAt };
   });
 }
 

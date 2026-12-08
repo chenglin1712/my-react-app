@@ -20,7 +20,8 @@ export const QUESTION_COMPONENTS = {
   "word-translate": WordTranslation,
 };
 
-export default function QuestionRenderer({ question, selected, checked, onSelect, onConfirm }) {
+// onGrade：只有句子填空在「題目不附正解、由伺服器判分」時會用到（稽核 BE4-11），其他題型忽略。
+export default function QuestionRenderer({ question, selected, checked, onSelect, onConfirm, onGrade }) {
   const Component = question ? QUESTION_COMPONENTS[question.type] : undefined;
 
   if (!Component) {
@@ -34,6 +35,7 @@ export default function QuestionRenderer({ question, selected, checked, onSelect
       checked={checked}
       onSelect={onSelect}
       onConfirm={onConfirm}
+      onGrade={onGrade}
     />
   );
 }

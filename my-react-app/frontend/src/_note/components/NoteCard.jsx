@@ -4,6 +4,7 @@ import { sanitizeNoteHtml } from "@utils/sanitizeNoteHtml";
 import { readableNoteInk } from "../noteInkContrast";
 import { timeAgo } from "../timeAgo";
 import { firstImageSrc, isCloudinaryUrl, stripImages } from "../noteCover";
+import { getNoteLikeCount } from "../noteLikes";
 
 /**
  * 分享筆記格線裡的單張卡片。整張卡片可點選開啟詳情，但裡面還有一顆獨立的
@@ -27,7 +28,7 @@ export default function NoteCard({ note, isMyTab, isMine, iLike, onOpen, onToggl
   // 記下「哪一個網址載入失敗」而不是單一布林值：同一張卡片換成另一則筆記或新封面時，不會被舊的失敗狀態卡住
   const [failedSrc, setFailedSrc] = useState(null);
   const title = note.pages?.[0]?.title?.trim() || "（未命名）";
-  const likes = note.likes ?? 0;
+  const likes = getNoteLikeCount(note);
   const coverFailed = coverSrc !== null && failedSrc === coverSrc;
   return (
     <article className="ns-card">

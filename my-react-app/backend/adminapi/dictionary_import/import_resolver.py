@@ -12,6 +12,7 @@ dictionary_write.apply_word_tree() 已經認得的 payload——分類主檔用�
 import hashlib
 import json
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from dictionary_db import model as m
@@ -83,13 +84,14 @@ def _lookup_anaphora_word_map(db: Session, tribe_id: str, names: set) -> dict:
     if not names:
         return {}
     rows = db.query(m.Word.id, m.Word.name).filter(
-        m.Word.tribe_id == tribe_id, m.Word.name.in_(names),
+        m.Word.tribe_id == tribe_id, func.trim(m.Word.name).in_({n.strip() for n in names}),
     ).all()
     counts, id_by_name = {}, {}
     for word_id, name in rows:
+        name = name.strip()  # 既有資料可能有尾端空白（BE2b-15），以 trim 後的值對應
         counts[name] = counts.get(name, 0) + 1
         id_by_name[name] = word_id
-    return {name: (id_by_name[name] if counts.get(name) == 1 else None) for name in names}
+    return {name: (id_by_name[name.strip()] if counts.get(name.strip()) == 1 else None) for name in names}
 
 
 def _lookup_valid_anaphora_ids(db: Session, tribe_id: str, ids: set) -> set:
@@ -107,10 +109,11 @@ def _lookup_existing_words_by_name(db: Session, tribe_id: str, names: set):
     if not names:
         return {}, {}
     rows = db.query(m.Word.id, m.Word.name).filter(
-        m.Word.tribe_id == tribe_id, m.Word.name.in_(names),
+        m.Word.tribe_id == tribe_id, func.trim(m.Word.name).in_(names),
     ).all()
     counts, id_by_name = {}, {}
     for word_id, name in rows:
+        name = name.strip()  # 既有資料可能有尾端空白（BE2b-15），以 trim 後的值對應，找到就視為更新
         counts[name] = counts.get(name, 0) + 1
         id_by_name[name] = word_id
     return counts, id_by_name
@@ -158,7 +161,7 @@ def resolve_import_bundle(db: Session, tribe_id: str, words: list) -> dict:
     anaphora_word_map = _lookup_anaphora_word_map(db, tribe_id, anaphora_word_names)
     valid_anaphora_ids = _lookup_valid_anaphora_ids(db, tribe_id, anaphora_word_ids)
 
-    bundle_names = [w.get("name") for w in safe_words if isinstance(w.get("name"), str) and w.get("name").strip()]
+    bundle_names = [w.get("name").strip() for w in safe_words if isinstance(w.get("name"), str) and w.get("name").strip()]
     name_counts_in_bundle = {}
     for bundle_name in bundle_names:
         name_counts_in_bundle[bundle_name] = name_counts_in_bundle.get(bundle_name, 0) + 1
@@ -182,6 +185,8 @@ def resolve_import_bundle(db: Session, tribe_id: str, words: list) -> dict:
         row_errors = []
         row_warnings = []
         name = word.get("name")
+        if isinstance(name, str):
+            name = name.strip()  # 新寫入的詞形前後空白一律去除（BE2b-15）
 
         if name and name_counts_in_bundle.get(name, 0) > 1 and not word.get("id"):
             row_errors.append(

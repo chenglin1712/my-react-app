@@ -3,6 +3,9 @@ import {
   addDoc, collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs,
   limit, orderBy, query, runTransaction, serverTimestamp, startAfter, where,
 } from "firebase/firestore";
+import { legacyLikedBy } from "../_note/noteLikes";
+
+export { getNoteLikeCount, isNoteLikedBy } from "../_note/noteLikes";
 
 /**
  * sharedNotes 集合的資料存取層。原本 _note/index.jsx（新增分享筆記）與
@@ -10,6 +13,16 @@ import {
  * 這裡集中成單一資料來源，跟 userServive.jsx／uploadDb.jsx 同樣的模式。
  */
 const SHARED_NOTES_COLLECTION = "sharedNotes";
+// 按讚子集合（F12）：sharedNotes/{noteId}/likes/{uid}，文件 ID 就是按讚者 uid，只有本人讀得到。
+const LIKES_SUBCOLLECTION = "likes";
+
+// firestore.rules 的 sharedNotes list 規則：每次查詢最多 50 筆（F12）。
+// 分頁查詢與總筆數查詢都要帶 limit，且不能超過這個值，否則整個查詢會被拒絕。
+export const SHARED_NOTES_QUERY_LIMIT = 50;
+
+function likeDocRef(noteId, uid) {
+  return doc(db, SHARED_NOTES_COLLECTION, noteId, LIKES_SUBCOLLECTION, uid);
+}
 
 // 分頁 tab 對應的 Firestore orderBy 欄位（sharedNotes 建立時一律會寫入
 // createdAt/likes，見 shareNote()，故 orderBy 不會漏掉正常建立的筆記）
@@ -30,7 +43,6 @@ export async function shareNote({ pages, preview, image, uid, username, avatarUr
     image: image || "",
     createdAt: serverTimestamp(),
     likes: 0,
-    likedBy: [],
     uid,
     username,
     avatarUrl,
@@ -47,7 +59,7 @@ export async function fetchSharedNotesPage({ filter, myUid, afterDoc, pageSize }
   const constraints = [
     ...buildFilterConstraints(filter, myUid),
     ...(afterDoc ? [startAfter(afterDoc)] : []),
-    limit(pageSize + 1),
+    limit(Math.min(pageSize + 1, SHARED_NOTES_QUERY_LIMIT)),
   ];
   const snap = await getDocs(query(collection(db, SHARED_NOTES_COLLECTION), ...constraints));
   const rows = [];
@@ -58,12 +70,18 @@ export async function fetchSharedNotesPage({ filter, myUid, afterDoc, pageSize }
   return { notes, hasMore, lastDoc };
 }
 
-/** 依 filter tab 算目前符合條件的總筆數，僅供分頁頁碼顯示參考。 */
+/**
+ * 依 filter tab 算目前符合條件的總筆數，僅供分頁頁碼顯示參考。
+ * count() 也走 list 規則，必須帶 limit（F12），所以最多只數到 SHARED_NOTES_QUERY_LIMIT 筆；
+ * 數到上限代表實際筆數可能更多，回傳 null，畫面就只顯示「第 N 頁」、不顯示總頁數。
+ */
 export async function fetchSharedNotesCount({ filter, myUid }) {
   const constraints = [where("deleted", "==", false)];
   if (filter === "my") constraints.push(where("uid", "==", myUid));
+  constraints.push(limit(SHARED_NOTES_QUERY_LIMIT));
   const countSnap = await getCountFromServer(query(collection(db, SHARED_NOTES_COLLECTION), ...constraints));
-  return countSnap.data().count;
+  const count = countSnap.data().count;
+  return count >= SHARED_NOTES_QUERY_LIMIT ? null : count;
 }
 
 /** 依 id 直接讀單筆分享筆記的完整內容（不依賴該筆是否已在目前分頁快取中）。 */
@@ -73,28 +91,58 @@ export async function fetchSharedNoteById(id) {
 }
 
 /**
- * 切換按讚狀態。在 transaction 內讀伺服器上最新的 likedBy 再決定新增/移除，
- * 不是呼叫端自己拿舊的 note 物件算好絕對值再整包覆寫——不同分頁/裝置/使用者
- * 同時按讚時，後者會互相蓋掉對方剛寫入的結果（見這批審查發現的按讚 race）。
- * 回傳 transaction 內算出的最新 { likes, likedBy }，呼叫端用這個回傳值同步
- * 本地畫面，不要自己再算一次。
+ * 查自己對這幾則筆記按過讚沒有（F12：改查自己的 likes/{uid} 子集合文件，規則只允許讀本人那一筆）。
+ * 回傳 { [noteId]: boolean }。單筆讀取失敗就當成沒按過，不影響其他筆。
+ * 尚未遷移的舊文件仍以 likedBy 為準（見 isNoteLikedBy）。
+ */
+export async function fetchMyNoteLikes(noteIds, uid) {
+  if (!uid || !Array.isArray(noteIds) || noteIds.length === 0) return {};
+  const entries = await Promise.all(noteIds.map(async (noteId) => {
+    try {
+      const snap = await getDoc(likeDocRef(noteId, uid));
+      return [noteId, snap.exists()];
+    } catch (e) {
+      console.error("Fetch my like error:", e);
+      return [noteId, false];
+    }
+  }));
+  return Object.fromEntries(entries);
+}
+
+/** 舊資料遷移完成前，likedBy 裡已有自己卻沒有子集合文件時，規則不允許取消，丟這個錯誤碼。 */
+export const LEGACY_LIKE_PENDING = "note-like/legacy-pending";
+
+/**
+ * 切換按讚狀態（F12）。在 transaction 內讀伺服器上最新的筆記與自己的 likes/{uid} 文件再決定
+ * 新增/移除，並在同一個 transaction 裡寫子集合文件與 likes ±1——規則用 existsAfter／getAfter
+ * 核對兩者必須同一批變動。不是呼叫端自己拿舊的 note 物件算好再覆寫，不同分頁/裝置同時按讚
+ * 才不會互相蓋掉。回傳 { likes, liked }，呼叫端用這個回傳值同步畫面，不要自己再算一次。
  */
 export async function toggleNoteLike(noteId, uid) {
-  const docRef = doc(db, SHARED_NOTES_COLLECTION, noteId);
+  const noteRef = doc(db, SHARED_NOTES_COLLECTION, noteId);
+  const likeRef = likeDocRef(noteId, uid);
   return runTransaction(db, async (tx) => {
-    const snap = await tx.get(docRef);
+    const snap = await tx.get(noteRef);
     if (!snap.exists()) {
       throw new Error("這則筆記已經不存在了");
     }
+    const likeSnap = await tx.get(likeRef);
     const data = snap.data();
-    const likedBy = Array.isArray(data.likedBy) ? data.likedBy : [];
-    const alreadyLiked = likedBy.includes(uid);
-    const newLikedBy = alreadyLiked
-      ? likedBy.filter((id) => id !== uid)
-      : [...likedBy, uid];
-    const newLikes = Math.max(0, newLikedBy.length);
-    tx.update(docRef, { likes: newLikes, likedBy: newLikedBy });
-    return { likes: newLikes, likedBy: newLikedBy };
+    const currentLikes = typeof data.likes === "number" ? data.likes : 0;
+    if (likeSnap.exists()) {
+      const newLikes = Math.max(0, currentLikes - 1);
+      tx.delete(likeRef);
+      tx.update(noteRef, { likes: newLikes });
+      return { likes: newLikes, liked: false };
+    }
+    if (legacyLikedBy(data, uid)) {
+      // 舊 likedBy 裡已經有自己（尚未遷移）：規則不允許再 +1，也還沒有子集合文件可以刪
+      throw Object.assign(new Error("按讚資料更新中，請稍後再試"), { code: LEGACY_LIKE_PENDING });
+    }
+    const newLikes = currentLikes + 1;
+    tx.set(likeRef, { createdAt: serverTimestamp() });
+    tx.update(noteRef, { likes: newLikes });
+    return { likes: newLikes, liked: true };
   });
 }
 

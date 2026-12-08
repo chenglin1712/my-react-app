@@ -337,7 +337,7 @@ describe('SearchPage 的詳情 sheet 與查無結果建議（Apple 化步驟 4-2
 
     expect(await screen.findByText('有了')).toBeInTheDocument();
     expect(screen.getByLabelText('查詢關鍵字')).toHaveValue('zzzz');
-    const lastKeywordCall = apiPost.mock.calls.filter(([, body]) => body.keyword).pop();
+    const lastKeywordCall = apiPost.mock.calls.filter(([, body]) => body.keyword && !body.prefix_only).pop();
     expect(lastKeywordCall[1]).toEqual({ keyword: 'zzzz', tribe: '阿美' });
     // 改查只打一次關鍵字查詢，filter effect 不會補送一次瀏覽全部
     const afterClick = apiPost.mock.calls.filter(([, body]) => body.tribe === '阿美');

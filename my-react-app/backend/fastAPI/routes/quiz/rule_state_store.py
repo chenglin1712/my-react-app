@@ -51,6 +51,10 @@ class RuleState:
     overall: dict = field(default_factory=lambda: {"n": 0, "c": 0})
     revision: int = 0
     nonces: dict = field(default_factory=dict)       # {nonce: token 到期時間（epoch 秒）}
+    # {nonce: 那次更新的摘要}（稽核 BE4-10）：更新逾時後前端重送同一題時，重送的請求拿得到第一次的結果，
+    # 研究事件才補得回來、而且內容跟第一次一致（事件表另有 (pseudonym, nonce) 唯一鍵，不會重複）。
+    # 跟 nonce 一起到期清除。
+    results: dict = field(default_factory=dict)
 
 
 def state_from_doc(data: object) -> RuleState:
@@ -63,15 +67,35 @@ def state_from_doc(data: object) -> RuleState:
              if isinstance(n, str) and 0 < len(n) <= _MAX_NONCE_LEN and isinstance(e, int) and not isinstance(e, bool)] \
         if isinstance(raw_nonces, dict) else []
     nonces = dict(pairs)
+    raw_results = data.get("results")
+    results = ({n: clean for n, r in raw_results.items() if n in nonces and (clean := _sanitize_result(r))}
+               if isinstance(raw_results, dict) else {})
     return RuleState(R.sanitize_rule_skills(data.get("skills")), R.sanitize_rule_confusions(data.get("confusions")),
                      R.sanitize_overall(data.get("overall")),
                      revision if isinstance(revision, int) and not isinstance(revision, bool) and revision >= 0 else 0,
-                     nonces)
+                     nonces, results)
+
+
+_RESULT_KEYS = ("rule", "before", "after", "n", "pred_skill", "answered")
+
+
+def _sanitize_result(result: object) -> dict:
+    """只保留更新摘要裡已知的欄位與合法型別（字串 ≤ 200 字、有限數值）。"""
+    if not isinstance(result, dict):
+        return {}
+    out = {}
+    for key in _RESULT_KEYS:
+        value = result.get(key)
+        if isinstance(value, str) and len(value) <= 200:
+            out[key] = value
+        elif isinstance(value, (int, float)) and not isinstance(value, bool) and value == value and abs(value) < 1e12:
+            out[key] = value
+    return out
 
 
 def state_to_doc(state: RuleState) -> dict:
     return {"skills": state.skills, "confusions": state.confusions, "overall": state.overall, "revision": state.revision,
-            "nonces": state.nonces, "modelVersion": R.MODEL_VERSION}
+            "nonces": state.nonces, "results": state.results, "modelVersion": R.MODEL_VERSION}
 
 
 def _apply_to_state(state: RuleState, nonce: str, mutate: Callable[[RuleState], object],
@@ -86,12 +110,17 @@ def _apply_to_state(state: RuleState, nonce: str, mutate: Callable[[RuleState], 
     if not isinstance(expires_at, int) or isinstance(expires_at, bool):
         raise StoreError("invalid expiry")
     state.nonces = {n: e for n, e in state.nonces.items() if e > now}
+    state.results = {n: r for n, r in state.results.items() if n in state.nonces}
     if nonce in state.nonces:
-        return False, None
+        # 重複：不套用；回傳第一次記下的摘要（沒有就是 None，例如這個欄位上線前處理的 nonce）
+        stored = state.results.get(nonce)
+        return False, (dict(stored) if stored else None)
     if len(state.nonces) >= MAX_NONCES:
         raise StoreFull("too many unexpired nonces")
     result = mutate(state)
     state.nonces[nonce] = expires_at
+    if isinstance(result, dict) and (clean := _sanitize_result(result)):
+        state.results[nonce] = clean
     state.revision += 1
     return True, result
 

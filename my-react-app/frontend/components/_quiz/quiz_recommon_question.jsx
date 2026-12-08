@@ -13,6 +13,12 @@ import { useQuizFocusMode } from "./useQuizFocusMode";
 
 const LOGIN_REQUIRED_MESSAGE = "請先登入後再開始測驗。";
 
+// 每次作答一個 ID（稽核 BE4-12）：伺服器持有學習模型時，同一次作答重送不會重複計入。只能用英數、底線、連字號。
+function newAttemptId() {
+  const raw = globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return raw.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+}
+
 export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
   const { userData, loading: authLoading } = useAuth();
   const navigate = useNavigate();
@@ -30,6 +36,12 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
   const userModelRef = useRef({});
   // 每題作答後後端回傳的詞素診斷（只有句子填空且功能開啟時才有），測驗結束時交給結果頁顯示。
   const ruleFeedbackRef = useRef([]);
+  // 稽核 BE4-12：後端回 model_owner === "server" 代表 IRT 學習模型由伺服器持有並更新，前端就不能再把
+  // 自己手上的那份寫回 Firestore（會蓋掉別的分頁寫進伺服器的進度）。旗標關閉時一直是 false，照舊寫回。
+  const serverModelRef = useRef(false);
+  // 稽核 BE4-11：伺服器判分的句子填空在按「確認」時就已送出作答；這裡暫存那次的回應，「下一題」時直接沿用，不再送一次。
+  const presubmittedRef = useRef(null);
+  const attemptIdRef = useRef(null);
 
   const [current, setCurrent] = useState(0);
   const [checked, setChecked] = useState(false);
@@ -86,6 +98,9 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
     setSaveWarning("");
     userModelRef.current = {};
     ruleFeedbackRef.current = [];
+    serverModelRef.current = false;
+    presubmittedRef.current = null;
+    attemptIdRef.current = null;
 
     const loadQuiz = async () => {
       // 登入狀態還在確認：維持「載入中」。確認完仍沒有使用者（未登入或登入已過期）：
@@ -109,6 +124,7 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
           { params: focusRule ? { tribe, focus_rule: focusRule } : { tribe } }
         );
         if (cancelled) return;
+        serverModelRef.current = data.model_owner === "server";
 
         // canonical 的 id/type/difficulty/meta 要放在 payload 之後展開，
         // 不然如果 payload 裡剛好也帶了同名欄位，會因為物件字面量後寫的
@@ -148,13 +164,58 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
     return `${m}:${s.toString().padStart(2, "0")}`;
   };
 
+  const submitAnswer = (currentQ, { correct, userAnswer, questionTime, serverGraded }) => {
+    if (!attemptIdRef.current) attemptIdRef.current = newAttemptId();
+    return apiPost(
+      apiUrl('SUBMIT_QUIZ_ANSWER'),
+      {
+        user_data: userModelRef.current,
+        answer: {
+          question_id: currentQ.id,
+          question_type: currentQ.type,
+          word_name: getWordNameForQuestion(currentQ),
+          correct: !!correct,
+          time_spent: questionTime,
+          attempt_id: attemptIdRef.current,
+          // 句子填空才有：所選的選項，以及出題時伺服器簽發的診斷 token（沒有就省略）。
+          ...(currentQ.type === "sentence-fill" && userAnswer
+            ? { selected_option: userAnswer, question_token: currentQ.questionToken || undefined }
+            : {}),
+          ...(serverGraded ? { server_graded: true } : {}),
+        },
+      },
+      { params: { tribe } }
+    );
+  };
+
+  // 稽核 BE4-11：題目沒附正解時，句子填空按「確認」就呼叫這裡，由伺服器判分並帶回正解。
+  // 失敗就丟出例外，讓題型元件顯示「再按一次確認」；同一題重送沿用同一個 attempt_id 與 token，伺服器不會重複計入。
+  const gradeOnServer = async (userAnswer) => {
+    const currentQ = questionList[current];
+    const questionTime = elapsedSeconds(questionStartRef);
+    const data = await submitAnswer(currentQ, { correct: false, userAnswer, questionTime, serverGraded: true });
+    if (!data?.graded) throw new Error("伺服器沒有回傳判分結果");
+    presubmittedRef.current = { id: currentQ.id, data, questionTime };
+    return data.graded;
+  };
+
+  const applySubmitResponse = (currentQ, data) => {
+    userModelRef.current = data.user_model;
+    if (data.model_owner === "server") serverModelRef.current = true;
+    if (data.diagnosis) {
+      ruleFeedbackRef.current.push({ id: currentQ.id, diagnosis: data.diagnosis, ruleUpdate: data.rule_update || null });
+    }
+  };
+
   const handleNext = async () => {
     // isAdvancing 防止快速連點「下一題」造成同一題答案被記錄兩次、
     // 同一次作答送兩次 API。
     if (!selected || isAdvancing) return;
     setIsAdvancing(true);
+    const presubmitted = presubmittedRef.current?.id === questionList[current]?.id ? presubmittedRef.current : null;
     // 在送出 API 之前就取時間：單題耗時不該把等待伺服器回應的時間算進去（與原本每秒累加的 state 一致）。
-    const questionTime = elapsedSeconds(questionStartRef);
+    // 伺服器判分的題目在按「確認」時就送出了，用那時候的時間。
+    const questionTime = presubmitted ? presubmitted.questionTime : elapsedSeconds(questionStartRef);
     const totalTime = elapsedSeconds(quizStartRef);
 
     try {
@@ -181,28 +242,12 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
       // 把這題的作答結果送回 IRT 引擎，更新 ability/user_errors，
       // 下一次 generate_quiz_frontend（不論是這次測驗還是下一次）都會依最新結果出題
       try {
-        const data = await apiPost(
-          apiUrl('SUBMIT_QUIZ_ANSWER'),
-          {
-            user_data: userModelRef.current,
-            answer: {
-              question_id: currentQ.id,
-              question_type: currentQ.type,
-              word_name: getWordNameForQuestion(currentQ),
-              correct: !!isCorrect,
-              time_spent: questionTime,
-              // 句子填空才有：所選的選項，以及出題時伺服器簽發的診斷 token（沒有就省略）。
-              ...(currentQ.type === "sentence-fill" && selected.userAnswer
-                ? { selected_option: selected.userAnswer, question_token: currentQ.questionToken || undefined }
-                : {}),
-            },
-          },
-          { params: { tribe } }
-        );
-        userModelRef.current = data.user_model;
-        if (data.diagnosis) {
-          ruleFeedbackRef.current.push({ id: currentQ.id, diagnosis: data.diagnosis, ruleUpdate: data.rule_update || null });
-        }
+        const data = presubmitted
+          ? presubmitted.data
+          : await submitAnswer(currentQ, {
+            correct: isCorrect, userAnswer: selected.userAnswer, questionTime, serverGraded: !!currentQ.serverGraded,
+          });
+        applySubmitResponse(currentQ, data);
       } catch (err) {
         // 原本這裡失敗只 console，畫面完全不會顯示——使用者以為這次的
         // 學習進度有存到，實際上適性出題的模型沒有更新到。不擋下作答流程
@@ -211,15 +256,18 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
         setSaveWarning("這次的作答結果可能沒有真的存進學習模型，適性出題可能不會反映最新進度。");
       }
 
+      presubmittedRef.current = null;
+      attemptIdRef.current = null;
       if (current + 1 < questionList.length) {
         setCurrent(current + 1);
         setChecked(false);
         setSelected(null);
         questionStartRef.current = Date.now(); // 下一題時間從現在起算
       } else {
-        // 測驗結束，把最新的學習模型寫回 Firestore，下次測驗才能接續進度
+        // 測驗結束，把最新的學習模型寫回 Firestore，下次測驗才能接續進度。
+        // 伺服器持有模型（稽核 BE4-12）時每題都已由伺服器寫入，前端不再寫回。
         let modelSaveFailed = false;
-        if (userData?.uid) {
+        if (userData?.uid && !serverModelRef.current) {
           try {
             await saveQuizModel(userData.uid, userModelRef.current);
           } catch (err) {
@@ -350,6 +398,7 @@ export default function RecommendedQuizQuestion({ tribe = "tayal" }) {
           checked={checked}
           onSelect={(val) => setSelected(val)}
           onConfirm={() => { setChecked(true); }}
+          onGrade={gradeOnServer}
         />
       </div>
 

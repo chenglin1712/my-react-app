@@ -30,6 +30,8 @@ LOCATIONS = (
     Location("cloud_notes", "雲端筆記", "subcollection", "notes"),
     Location("note_index", "雲端筆記索引", "subcollection", "noteIndex"),
     Location("quiz_rule_state", "詞素學習的規則熟練度", "subcollection", "quizRuleState"),
+    # 稽核 BE4-12／F14：伺服器持有的 IRT 學習模型（旗標 quiz_irt_server_state，見 fastAPI/routes/quiz/irt_state_store.py）
+    Location("quiz_irt_state", "適性測驗的學習模型", "subcollection", "quizIrtState"),
     Location("ai_asked_questions", "AI 助手題目紀錄", "subcollection", "aiAskedQuestions"),
     Location("study_plans", "追蹤中的讀書計畫", "subcollection", "studyPlans"),
     Location("weekly_digest", "每週學習摘要", "subcollection", "weeklyDigest"),

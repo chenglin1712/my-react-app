@@ -88,6 +88,40 @@ class UserDataLocationsTest(TestCase):
 
     @patch("adminapi.firebase_ops.get_firestore_client")
     @patch("adminapi.firebase_ops.get_firebase_user")
+    def test_delete_and_export_cover_the_server_owned_irt_model(self, mock_get_user, mock_client_fn):
+        """稽核 BE4-12／F14：users/{uid}/quizIrtState 也要被匯出與刪除。"""
+        self.assertIn("quizIrtState", {location.collection for location in LOCATIONS})
+        mock_get_user.return_value = _fake_user_record("uid1", email="alice@example.com")
+        irt = _fake_snapshot("amis", {"model": {"ability": 0.6}, "revision": 3})
+        client, _ = _fake_client(subcollections={"quizIrtState": [irt]})
+        mock_client_fn.return_value = client
+        with _as_role(OWNER) as headers:
+            exported = self.client.get("/adminapi/users/uid1/export/", **headers).json()
+            resp = _post_json(self.client, "/adminapi/users/uid1/delete/", headers, {"confirm_email": "alice@example.com"})
+        self.assertEqual(len(exported["other_firestore_data"]["quiz_irt_state"]), 1)
+        self.assertEqual(resp.json()["results"]["quiz_irt_state"], {"deleted": 1})
+        irt.reference.delete.assert_called()
+
+    @patch("adminapi.firebase_ops.get_firestore_client")
+    @patch("adminapi.firebase_ops.get_firebase_user")
+    def test_deleting_shared_notes_also_clears_their_likes_subcollection(self, mock_get_user, mock_client_fn):
+        """F12：刪除帳號時，他的分享筆記底下別人按讚的 likes/{uid} 也要清掉，不留孤兒文件。"""
+        mock_get_user.return_value = _fake_user_record("uid1", email="alice@example.com")
+        note = _fake_snapshot("n1", {"uid": "uid1"})
+        likes = [_fake_snapshot("bob", {"createdAt": 1}), _fake_snapshot("carol", {"createdAt": 2})]
+        note.reference.collection.return_value.stream.return_value = likes
+        client, _ = _fake_client(top_level={"sharedNotes": [note]})
+        mock_client_fn.return_value = client
+        with _as_role(OWNER) as headers:
+            resp = _post_json(self.client, "/adminapi/users/uid1/delete/", headers, {"confirm_email": "alice@example.com"})
+        note.reference.collection.assert_called_with("likes")
+        for like in likes:
+            like.reference.delete.assert_called_once()
+        note.reference.delete.assert_called_once()
+        self.assertEqual(resp.json()["results"]["shared_notes"], {"deleted": 1, "likes_deleted": 2})
+
+    @patch("adminapi.firebase_ops.get_firestore_client")
+    @patch("adminapi.firebase_ops.get_firebase_user")
     def test_delete_suspends_the_account_before_touching_any_data(self, mock_get_user, mock_client_fn):
         """稽核 BE2a-09：先停權並撤銷登入，才開始清資料。"""
         mock_get_user.return_value = _fake_user_record("uid1", email="alice@example.com")

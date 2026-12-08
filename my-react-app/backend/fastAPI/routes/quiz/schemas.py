@@ -33,6 +33,8 @@ class QuizQuestion(BaseModel):
 
 class GenerateQuizResponse(BaseModel):
     questions: List[QuizQuestion]
+    # 稽核 BE4-12：IRT 模型由伺服器持有時是 "server"（前端不要再自己寫回 quiz_model）；旗標關閉時是 None。
+    model_owner: Optional[str] = None
 
 # 稽核 F16：數值欄位原本只檢查型別。ability 給 -1e308 會讓 compute_P_theta 的 math.exp 溢位，
 # 次數給負數會讓平滑錯誤率的分母變 0，都是未捕捉的 500。改成在進入 handler 前就擋成 422。
@@ -63,6 +65,10 @@ class SubmitAnswerReq(BaseModel):
     # 句子填空題才會帶：學習者選的選項，以及出題時伺服器簽發的診斷 token（見 diagnosis.py）。
     selected_option: Optional[str] = Field(default=None, max_length=200)
     question_token: Optional[str] = Field(default=None, max_length=8192)
+    # 稽核 BE4-11：題目沒附正解（serverGraded）時前端帶 True，由伺服器依 token 判分並在回應帶回正解。
+    server_graded: bool = False
+    # 稽核 BE4-12：每次作答一個 ID；伺服器持有 IRT 模型時，同一次作答重送不會重複計入。
+    attempt_id: Optional[str] = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 class SubmitAnswerResp(BaseModel):
     new_theta: float
@@ -72,6 +78,10 @@ class SubmitAnswerResp(BaseModel):
     diagnosis: Optional[Dict[str, Any]] = None
     # 這次作答更新了哪一條規則的熟練度：{"rule": ID, "before": p, "after": p, "n": 次數}；沒更新是 None。
     rule_update: Optional[Dict[str, Any]] = None
+    # 稽核 BE4-11：伺服器判分的句子填空題才有：{"answer": 正解, "correct": bool, "audio", "notes"}。
+    graded: Optional[Dict[str, Any]] = None
+    # 稽核 BE4-12：IRT 模型由伺服器持有時是 "server"；旗標關閉時是 None。
+    model_owner: Optional[str] = None
 
 
 # generate_quiz_frontend／submit_answer_frontend 原本都用 Body(...): dict 收

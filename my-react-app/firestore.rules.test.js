@@ -52,7 +52,6 @@ const validSharedNote = (uid) => ({
   username: '匿名',
   createdAt: serverTimestamp(),
   likes: 0,
-  likedBy: [],
   deleted: false,
 });
 
@@ -214,95 +213,110 @@ describe('sharedNotes update 規則（按讚完整性）', () => {
     });
   };
 
-  test('非作者按讚：likes 正確等於 likedBy.size() 時可以成功', async () => {
+  // F12：按讚＝同一批寫入裡「建立/刪除自己的 likes/{uid}」＋「筆記 likes ±1」。
+  const likeBatch = (fs, noteId, uid, { likes, create = true, likeUid = uid } = {}) => {
+    const batch = writeBatch(fs);
+    const likeRef = doc(fs, `sharedNotes/${noteId}/likes/${likeUid}`);
+    if (create) batch.set(likeRef, { createdAt: serverTimestamp() });
+    else batch.delete(likeRef);
+    batch.update(doc(fs, `sharedNotes/${noteId}`), { likes });
+    return batch.commit();
+  };
+  const seedLike = async (noteId, uid) => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `sharedNotes/${noteId}/likes/${uid}`), { createdAt: new Date() });
+    });
+  };
+
+  test('非作者按讚：同一批建立自己的 like 文件並 likes +1 可以成功', async () => {
     await seedNote('n1');
-    const bob = testEnv.authenticatedContext('bob');
-    const { updateDoc } = await import('firebase/firestore');
-    await assertSucceeds(
-      updateDoc(doc(bob.firestore(), 'sharedNotes/n1'), { likes: 1, likedBy: ['bob'] })
-    );
+    const bob = testEnv.authenticatedContext('bob').firestore();
+    await assertSucceeds(likeBatch(bob, 'n1', 'bob', { likes: 1 }));
   });
 
-  test('非作者取消讚：把自己的 uid 從 likedBy 移除也可以成功', async () => {
+  test('非作者取消讚：同一批刪掉自己的 like 文件並 likes -1 可以成功', async () => {
+    await seedNote('n1', { likes: 1 });
+    await seedLike('n1', 'bob');
+    const bob = testEnv.authenticatedContext('bob').firestore();
+    await assertSucceeds(likeBatch(bob, 'n1', 'bob', { likes: 0, create: false }));
+  });
+
+  test('只改 likes、沒有同批寫 like 文件會被拒絕（偽造讚數）', async () => {
+    await seedNote('n1');
+    const bob = testEnv.authenticatedContext('bob').firestore();
+    await assertFails(updateDoc(doc(bob, 'sharedNotes/n1'), { likes: 1 }));
+  });
+
+  test('likes 一次跳超過 1 會被拒絕', async () => {
+    await seedNote('n1');
+    const bob = testEnv.authenticatedContext('bob').firestore();
+    await assertFails(likeBatch(bob, 'n1', 'bob', { likes: 9999 }));
+  });
+
+  test('只建立 like 文件、不同批 likes +1 會被拒絕', async () => {
+    await seedNote('n1');
+    const bob = testEnv.authenticatedContext('bob').firestore();
+    await assertFails(setDoc(doc(bob, 'sharedNotes/n1/likes/bob'), { createdAt: serverTimestamp() }));
+  });
+
+  test('按讚子集合只能本人寫：替別人建立 like 文件會被拒絕（冒名按讚）', async () => {
+    await seedNote('n1');
+    const bob = testEnv.authenticatedContext('bob').firestore();
+    await assertFails(likeBatch(bob, 'n1', 'bob', { likes: 1, likeUid: 'carol' }));
+  });
+
+  test('按讚子集合只能本人寫：刪掉別人的 like 文件會被拒絕', async () => {
+    await seedNote('n1', { likes: 1 });
+    await seedLike('n1', 'carol');
+    const bob = testEnv.authenticatedContext('bob').firestore();
+    await assertFails(likeBatch(bob, 'n1', 'bob', { likes: 0, create: false, likeUid: 'carol' }));
+  });
+
+  test('已經按過讚的人不能再 +1（like 文件已存在）', async () => {
+    await seedNote('n1', { likes: 1 });
+    await seedLike('n1', 'bob');
+    const bob = testEnv.authenticatedContext('bob').firestore();
+    await assertFails(likeBatch(bob, 'n1', 'bob', { likes: 2 }));
+  });
+
+  test('直接改 likedBy 會被拒絕（舊欄位不再接受寫入）', async () => {
+    await seedNote('n1', { likedBy: [] });
+    const bob = testEnv.authenticatedContext('bob').firestore();
+    await assertFails(updateDoc(doc(bob, 'sharedNotes/n1'), { likedBy: ['bob'] }));
+    await assertFails(updateDoc(doc(bob, 'sharedNotes/n1'), { likes: 1, likedBy: ['bob'] }));
+  });
+
+  test('建立筆記時帶 likedBy 會被拒絕', async () => {
+    const alice = testEnv.authenticatedContext('alice').firestore();
+    await assertFails(setDoc(doc(alice, 'sharedNotes/n2'), { ...validSharedNote('alice'), likedBy: [] }));
+  });
+
+  test('舊 likedBy 裡已經有自己（尚未遷移）時不能再 +1，避免重複計算', async () => {
     await seedNote('n1', { likes: 1, likedBy: ['bob'] });
-    const bob = testEnv.authenticatedContext('bob');
-    const { updateDoc } = await import('firebase/firestore');
-    await assertSucceeds(
-      updateDoc(doc(bob.firestore(), 'sharedNotes/n1'), { likes: 0, likedBy: [] })
-    );
+    const bob = testEnv.authenticatedContext('bob').firestore();
+    await assertFails(likeBatch(bob, 'n1', 'bob', { likes: 2 }));
   });
 
-  test('likes 跟 likedBy.size() 對不上會被拒絕（偽造讚數）', async () => {
-    await seedNote('n1');
-    const bob = testEnv.authenticatedContext('bob');
-    const { updateDoc } = await import('firebase/firestore');
-    await assertFails(
-      updateDoc(doc(bob.firestore(), 'sharedNotes/n1'), { likes: 9999, likedBy: ['bob'] })
-    );
-  });
-
-  test('把別人的 uid 塞進 likedBy 會被拒絕（冒名按讚）', async () => {
-    await seedNote('n1');
-    const bob = testEnv.authenticatedContext('bob');
-    const { updateDoc } = await import('firebase/firestore');
-    await assertFails(
-      updateDoc(doc(bob.firestore(), 'sharedNotes/n1'), { likes: 1, likedBy: ['carol'] })
-    );
-  });
-
-  test('清空別人已經按的讚會被拒絕', async () => {
-    await seedNote('n1', { likes: 1, likedBy: ['carol'] });
-    const bob = testEnv.authenticatedContext('bob');
-    const { updateDoc } = await import('firebase/firestore');
-    await assertFails(
-      updateDoc(doc(bob.firestore(), 'sharedNotes/n1'), { likes: 0, likedBy: [] })
-    );
-  });
-
-  test('一次改動兩個以上 uid 的 likedBy 會被拒絕', async () => {
-    await seedNote('n1');
-    const bob = testEnv.authenticatedContext('bob');
-    const { updateDoc } = await import('firebase/firestore');
-    await assertFails(
-      updateDoc(doc(bob.firestore(), 'sharedNotes/n1'), { likes: 2, likedBy: ['bob', 'carol'] })
-    );
-  });
-
-  test('likedBy 帶重複的自己 uid 灌 likes 會被拒絕（獨立審查覆核找到的問題：'
-    + 'toSet() 去重後只看到一個 uid、但 likes 卻能對到未去重的原始筆數）', async () => {
-    await seedNote('n1');
-    const bob = testEnv.authenticatedContext('bob');
-    const { updateDoc } = await import('firebase/firestore');
-    await assertFails(
-      updateDoc(doc(bob.firestore(), 'sharedNotes/n1'), { likes: 2, likedBy: ['bob', 'bob'] })
-    );
-  });
-
-  test('已經有讚的筆記，再塞重複的新 uid 一樣會被拒絕', async () => {
-    await seedNote('n1', { likes: 1, likedBy: ['carol'] });
-    const bob = testEnv.authenticatedContext('bob');
-    const { updateDoc } = await import('firebase/firestore');
-    await assertFails(
-      updateDoc(doc(bob.firestore(), 'sharedNotes/n1'), { likes: 3, likedBy: ['carol', 'bob', 'bob'] })
-    );
+  test('like 文件只有本人讀得到；別人與未登入讀不到，也不能列出誰按過讚', async () => {
+    await seedNote('n1', { likes: 1 });
+    await seedLike('n1', 'bob');
+    const { collection, getDocs } = await import('firebase/firestore');
+    await assertSucceeds(getDoc(doc(testEnv.authenticatedContext('bob').firestore(), 'sharedNotes/n1/likes/bob')));
+    await assertFails(getDoc(doc(testEnv.authenticatedContext('carol').firestore(), 'sharedNotes/n1/likes/bob')));
+    await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'sharedNotes/n1/likes/bob')));
+    await assertFails(getDocs(collection(testEnv.authenticatedContext('bob').firestore(), 'sharedNotes/n1/likes')));
   });
 
   test('作者不能對自己的筆記按讚（跟 noteshare.jsx 的 isMine 判斷一致）', async () => {
     await seedNote('n1');
-    const alice = testEnv.authenticatedContext('alice');
-    const { updateDoc } = await import('firebase/firestore');
-    await assertFails(
-      updateDoc(doc(alice.firestore(), 'sharedNotes/n1'), { likes: 1, likedBy: ['alice'] })
-    );
+    const alice = testEnv.authenticatedContext('alice').firestore();
+    await assertFails(likeBatch(alice, 'n1', 'alice', { likes: 1 }));
   });
 
   test('已下架的筆記不能被按讚（下架＝凍結，等 staff 恢復前不開放任何互動）', async () => {
     await seedNote('n1', { deleted: true });
-    const bob = testEnv.authenticatedContext('bob');
-    const { updateDoc } = await import('firebase/firestore');
-    await assertFails(
-      updateDoc(doc(bob.firestore(), 'sharedNotes/n1'), { likes: 1, likedBy: ['bob'] })
-    );
+    const bob = testEnv.authenticatedContext('bob').firestore();
+    await assertFails(likeBatch(bob, 'n1', 'bob', { likes: 1 }));
   });
 
   test('作者本人可以編輯 preview（內容欄位）', async () => {
@@ -1410,6 +1424,59 @@ describe('雲端筆記 users/{uid}/notes：更新', () => {
   });
 });
 
+// F13：同步版本號 rev。新建必須是 1；更新只能 +1（沒有 rev 的舊文件視為 0）；不帶 rev 的舊版前端照舊可寫。
+describe('雲端筆記 users/{uid}/notes：rev 版本號（F13）', () => {
+  const edit = (extra = {}) => ({ title: '新標題', updatedAt: serverTimestamp(), editedAt: 1760000005000, ...extra });
+  const seedWithRev = async (rev) => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'users/alice/notes/n1'), { rev });
+    });
+  };
+
+  test('新建 rev=1 可以；rev 是 0、2 或非整數會被拒絕；不帶 rev 仍可建立（舊版前端相容）', async () => {
+    const alice = testEnv.authenticatedContext('alice');
+    await assertSucceeds(createNoteBatch(alice, 'alice', 'n1', 1, { rev: 1 }));
+    await assertFails(createNoteBatch(alice, 'alice', 'n2', 2, { rev: 0 }));
+    await assertFails(createNoteBatch(alice, 'alice', 'n2', 2, { rev: 2 }));
+    await assertFails(createNoteBatch(alice, 'alice', 'n2', 2, { rev: '1' }));
+    await assertSucceeds(createNoteBatch(alice, 'alice', 'n2', 2));
+  });
+
+  test('沒有 rev 的舊文件第一次更新寫 rev=1 可以；寫 2 會被拒絕（跳號）', async () => {
+    await seedNote('alice', 'n1', 1);
+    const ref = doc(testEnv.authenticatedContext('alice').firestore(), 'users/alice/notes/n1');
+    await assertFails(updateDoc(ref, edit({ rev: 2 })));
+    await assertSucceeds(updateDoc(ref, edit({ rev: 1 })));
+  });
+
+  test('已有 rev 時只能 +1：跳號、倒退、非整數、刪除 rev 都會被拒絕', async () => {
+    await seedNote('alice', 'n1', 1);
+    await seedWithRev(3);
+    const ref = doc(testEnv.authenticatedContext('alice').firestore(), 'users/alice/notes/n1');
+    await assertFails(updateDoc(ref, edit({ rev: 5 })));
+    await assertFails(updateDoc(ref, edit({ rev: 2 })));
+    await assertFails(updateDoc(ref, edit({ rev: 3.5 })));
+    const { deleteField } = await import('firebase/firestore');
+    await assertFails(updateDoc(ref, edit({ rev: deleteField() })));
+    await assertSucceeds(updateDoc(ref, edit({ rev: 4 })));
+  });
+
+  test('其他欄位限制不變：帶正確 rev 也不能改 createdAt、夾帶新欄位或用用戶端時間', async () => {
+    await seedNote('alice', 'n1', 1);
+    const ref = doc(testEnv.authenticatedContext('alice').firestore(), 'users/alice/notes/n1');
+    await assertFails(updateDoc(ref, edit({ rev: 1, createdAt: new Date('2020-01-01') })));
+    await assertFails(updateDoc(ref, edit({ rev: 1, extra: 'x' })));
+    await assertFails(updateDoc(ref, edit({ rev: 1, updatedAt: new Date('2020-01-01') })));
+    await assertFails(updateDoc(ref, edit({ rev: 1, editedAt: 1 })));
+  });
+
+  test('別人不能用 rev 寫我的筆記', async () => {
+    await seedNote('alice', 'n1', 1);
+    const bob = testEnv.authenticatedContext('bob');
+    await assertFails(updateDoc(doc(bob.firestore(), 'users/alice/notes/n1'), edit({ rev: 1 })));
+  });
+});
+
 describe('雲端筆記：頁數計數與每人 200 頁上限', () => {
   test('沒有同批更新計數就新增筆記會被拒絕', async () => {
     const alice = testEnv.authenticatedContext('alice');
@@ -1510,12 +1577,12 @@ describe('cloudNotesRepo 搭配 Firestore 規則', () => {
   test('第一次新增、再新增、更新、刪除，計數都正確', async () => {
     const db = testEnv.authenticatedContext('alice').firestore();
 
-    expect(await saveNote(db, 'alice', note('n1'))).toEqual({ created: true });
+    expect(await saveNote(db, 'alice', note('n1'))).toMatchObject({ created: true, rev: 1 });
     expect(await countOf(db)).toBe(1);
-    expect(await saveNote(db, 'alice', note('n2'))).toEqual({ created: true });
+    expect(await saveNote(db, 'alice', note('n2'))).toMatchObject({ created: true, rev: 1 });
     expect(await countOf(db)).toBe(2);
 
-    expect(await saveNote(db, 'alice', note('n1', { title: '改過', editedAt: 1760000009999 }))).toEqual({ created: false });
+    expect(await saveNote(db, 'alice', note('n1', { title: '改過', editedAt: 1760000009999 }))).toMatchObject({ created: false, rev: 2 });
     expect(await countOf(db)).toBe(2);
     expect((await readNoteFromServer(db, 'alice', 'n1')).title).toBe('改過');
 
@@ -1528,7 +1595,7 @@ describe('cloudNotesRepo 搭配 Firestore 規則', () => {
     expect(await deleteNote(db, 'alice', 'n2')).toEqual({ deleted: true });
     expect(await countOf(db)).toBe(0);
     // 刪光之後可以再新增
-    expect(await saveNote(db, 'alice', note('n3'))).toEqual({ created: true });
+    expect(await saveNote(db, 'alice', note('n3'))).toMatchObject({ created: true, rev: 1 });
     expect(await countOf(db)).toBe(1);
   });
 
@@ -1538,7 +1605,7 @@ describe('cloudNotesRepo 搭配 Firestore 規則', () => {
     await expect(saveNote(db, 'alice', note('n201'))).rejects.toBeInstanceOf(NoteLimitError);
     expect(classifyError(new NoteLimitError())).toBe('limit');
     // 更新已存在的頁不受影響
-    await expect(saveNote(db, 'alice', note('n200', { editedAt: 1760000009999 }))).resolves.toEqual({ created: false });
+    await expect(saveNote(db, 'alice', note('n200', { editedAt: 1760000009999 }))).resolves.toMatchObject({ created: false, rev: 1 });
   });
 
   test('規則會擋下 repo 送出的不合法寫入，錯誤被分類成 permission', async () => {
@@ -1861,14 +1928,33 @@ describe('userSituation 規則：只由後端寫入，globalAverages 所有登�
 });
 
 describe('sharedNotes／pronunciations 讀取與預設拒絕', () => {
-  test('未登入可讀未下架的分享筆記（單筆與帶 deleted==false 的列表）——這是公開分享連結的設計；匿名能讀到整份文件含 likedBy 是已知待處理項（F12）', async () => {
+  // F12（稽核 BE5-08／FE6-21）：單筆 get 維持公開（分享連結），列表 list 需登入且每次最多 50 筆。
+  test('未登入可用 ID 讀單筆未下架的分享筆記（公開分享連結），但不能列表查詢', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), 'sharedNotes/n1'), { ...validSharedNote('alice'), createdAt: new Date() });
     });
     const anon = testEnv.unauthenticatedContext().firestore();
     await assertSucceeds(getDoc(doc(anon, 'sharedNotes/n1')));
-    const { collection, getDocs, query, where } = await import('firebase/firestore');
-    await assertSucceeds(getDocs(query(collection(anon, 'sharedNotes'), where('deleted', '==', false))));
+    const { collection, getDocs, query, where, limit } = await import('firebase/firestore');
+    await assertFails(getDocs(query(collection(anon, 'sharedNotes'), where('deleted', '==', false), limit(9))));
+    await assertFails(getDocs(query(collection(anon, 'sharedNotes'), where('deleted', '==', false))));
+  });
+
+  test('登入者列表查詢：帶 deleted==false 且 limit<=50 可以；沒帶 limit、超過 50 都會被拒絕', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'sharedNotes/n1'), { ...validSharedNote('alice'), createdAt: new Date() });
+    });
+    const bob = testEnv.authenticatedContext('bob').firestore();
+    const { collection, getDocs, getCountFromServer, query, where, limit, orderBy } = await import('firebase/firestore');
+    const notes = collection(bob, 'sharedNotes');
+    await assertSucceeds(getDocs(query(notes, where('deleted', '==', false), orderBy('createdAt', 'desc'), limit(9))));
+    await assertSucceeds(getDocs(query(notes, where('deleted', '==', false), limit(50))));
+    await assertFails(getDocs(query(notes, where('deleted', '==', false), limit(51))));
+    await assertFails(getDocs(query(notes, where('deleted', '==', false))));
+    // 沒有 where deleted==false 的查詢：規則用 get('deleted', false) 判斷，模擬器對「缺欄位的預設值」
+    // 無法靜態證明查詢會違規，實際上依結果放行；前端一律帶 where，所以不在這裡斷言（與 F12 之前的行為相同）。
+    // 總筆數查詢（count）也走 list 規則：帶 limit 才行（noteService.fetchSharedNotesCount）
+    await assertSucceeds(getCountFromServer(query(notes, where('deleted', '==', false), limit(50))));
   });
 
   test('未登入不能讀發音錄音，登入者可以', async () => {

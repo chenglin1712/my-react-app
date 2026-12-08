@@ -116,4 +116,47 @@ describe('SentenceFill', () => {
       expect(screen.queryByText('錯誤選項是怎麼造出來的')).not.toBeInTheDocument();
     });
   });
+
+  describe('BE4-11：伺服器判分（題目不附正解）', () => {
+    const HIDDEN = {
+      tayal: { sentence: 'balay ___ qwas', audio: null },
+      options: [{ word: '好' }, { word: '壞' }],
+      serverGraded: true,
+    };
+
+    test('確認時交給 onGrade 判分，用回應帶回的正解顯示與回報', async () => {
+      const onSelect = vi.fn();
+      const onGrade = vi.fn().mockResolvedValue({ answer: '好', correct: false, audio: 'a1', notes: { 壞: '換詞綴' } });
+      const user = userEvent.setup();
+      const { rerender } = render(<SentenceFill question={HIDDEN} selected="壞" checked={false} onSelect={onSelect} onConfirm={vi.fn()} onGrade={onGrade} />);
+      await user.click(screen.getByRole('button', { name: '確認' }));
+      expect(onGrade).toHaveBeenCalledWith('壞');
+      const reported = onSelect.mock.calls.at(-1)[0];
+      expect(reported).toMatchObject({ result: false, userAnswer: '壞', correctAnswer: '好' });
+      rerender(<SentenceFill question={HIDDEN} selected={reported} checked onSelect={onSelect} onConfirm={vi.fn()} onGrade={onGrade} />);
+      expect(screen.getByText('正確答案：好')).toBeInTheDocument();
+      expect(screen.getByText('錯誤選項是怎麼造出來的')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '播放句子語音' })).toBeInTheDocument();
+    });
+
+    test('判分失敗時不算作答，顯示錯誤並可再按確認', async () => {
+      const onConfirm = vi.fn();
+      const onGrade = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce({ answer: '好', correct: true });
+      const user = userEvent.setup();
+      render(<SentenceFill question={HIDDEN} selected="好" checked={false} onSelect={vi.fn()} onConfirm={onConfirm} onGrade={onGrade} />);
+      await user.click(screen.getByRole('button', { name: '確認' }));
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(screen.getByRole('alert')).toHaveTextContent('判分失敗');
+      await user.click(screen.getByRole('button', { name: '確認' }));
+      expect(onConfirm).toHaveBeenCalled();
+    });
+
+    test('一般題目（有正解）不呼叫 onGrade', async () => {
+      const onGrade = vi.fn();
+      const user = userEvent.setup();
+      render(<SentenceFill question={QUESTION} selected="好" checked={false} onSelect={vi.fn()} onConfirm={vi.fn()} onGrade={onGrade} />);
+      await user.click(screen.getByRole('button', { name: '確認' }));
+      expect(onGrade).not.toHaveBeenCalled();
+    });
+  });
 });

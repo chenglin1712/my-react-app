@@ -143,17 +143,23 @@ describe('useCloudNoteSync', () => {
     expect(ctx.get().notes.map((n) => n.id)).toEqual(['a', 'c1']);
   });
 
-  test('兩個裝置改同一頁，雲端較晚：用雲端版本並提示', async () => {
+  test('兩個裝置改同一頁：雲端版本留在原頁，本機版本另存衝突副本上傳並提示', async () => {
     const ctx = await setup({
       initial: [note('a', { title: '本機改', editedAt: NOW - 5000 })],
-      cloud: [{ id: 'a', title: '雲端改', content: '<p>內容a</p>', editedAt: NOW - 1000 }],
-      metaSeed: { v: 1, synced: { a: NOW - 10_000 }, pendingDeletes: [], failed: {}, migrated: true },
+      cloud: [{ id: 'a', title: '雲端改', content: '<p>內容a</p>', editedAt: NOW - 1000, rev: 2 }],
+      metaSeed: { v: 1, synced: { a: NOW - 10_000 }, revs: { a: 1 }, pendingDeletes: [], failed: {}, migrated: true },
     });
     await connect(ctx);
-    expect(ctx.get().notes[0].title).toBe('雲端改');
+    const notes = ctx.get().notes;
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toMatchObject({ id: 'a', title: '雲端改' });
+    expect(notes[1].title).toMatch(/^本機改（衝突副本 /);
+    expect(notes[1].content).toBe('<p>內容a</p>');
     expect(ctx.get().sync.notices).toHaveLength(1);
-    expect(ctx.get().sync.notices[0].message).toContain('較新的版本');
-    expect(ctx.repo.saveNote).not.toHaveBeenCalled();
+    expect(ctx.get().sync.notices[0].message).toContain('衝突副本');
+    // 只上傳副本（新增一頁），原頁不覆蓋雲端
+    expect(ctx.repo.saveNote.mock.calls.map(([, , n]) => n.id)).toEqual([notes[1].id]);
+    expect(ctx.repo.cloud.get('a').title).toBe('雲端改');
 
     act(() => ctx.get().sync.dismissNotice(ctx.get().sync.notices[0].key));
     expect(ctx.get().sync.notices).toHaveLength(0);
@@ -216,6 +222,27 @@ describe('useCloudNoteSync', () => {
     expect(ctx.get().sync.status).toBe('error');
   });
 
+  test('單裝置一般編輯：送出時帶 baseRev，成功後記下新的 rev，不產生副本', async () => {
+    const ctx = await setup({
+      initial: [note('a')],
+      cloud: [{ id: 'a', title: '標題a', content: '<p>內容a</p>', editedAt: NOW - 10_000, rev: 3 }],
+      metaSeed: { v: 1, synced: { a: NOW - 10_000 }, revs: { a: 3 }, pendingDeletes: [], failed: {}, migrated: true },
+    });
+    ctx.repo.saveNote.mockImplementation(async (db, uid, n) => {
+      ctx.repo.cloud.set(n.id, { ...n, rev: 4, createdAtMs: 1 });
+      return { created: false, rev: 4 };
+    });
+    await connect(ctx);
+    act(() => ctx.get().api.edit('a', { content: '<p>改</p>', editedAt: NOW }));
+    await tick(2000);
+    expect(ctx.repo.saveNote.mock.calls[0][2]).toMatchObject({ id: 'a', baseRev: 3 });
+    expect(JSON.parse(localStorage.getItem(metaKey(UID))).revs).toEqual({ a: 4 });
+    act(() => { ctx.repo.emit(); });
+    await tick(0);
+    expect(ctx.get().notes).toHaveLength(1);
+    expect(ctx.get().sync.notices).toEqual([]);
+  });
+
   test('雲端已有更晚編輯的版本（舊裝置晚送出）：不覆蓋，改成取雲端較新的版本', async () => {
     const ctx = await setup({
       initial: [note('a', { title: '舊裝置的', editedAt: NOW - 50_000 })],
@@ -230,6 +257,8 @@ describe('useCloudNoteSync', () => {
     await tick(10);
     expect(ctx.repo.cloud.get('a').title).toBe('別台較新的');
     expect(ctx.get().notes[0]).toMatchObject({ title: '別台較新的', editedAt: NOW - 1000 });
+    // 舊裝置的版本另存成衝突副本，沒有丟掉
+    expect(ctx.get().notes[1].title).toMatch(/^舊裝置的（衝突副本 /);
   });
 
   test('第一次上傳到一半使用者刪掉那一頁：雲端剛建立的那份會補刪，不會被當成別台新增的拉回來', async () => {
