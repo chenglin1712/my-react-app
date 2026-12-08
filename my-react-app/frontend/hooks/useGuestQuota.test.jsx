@@ -25,6 +25,36 @@ describe('useGuestQuota：訪客憑證領取或翻譯被擋時的狀態', () => 
     await waitFor(() => expect(result.current.status).toBe('closed'));
   });
 
+  test('closed 可能只是後端旗標暫時陳舊：先顯示 closed，幾秒後靜默重查，查到開放就自動恢復', async () => {
+    vi.useFakeTimers();
+    try {
+      apiGet
+        .mockRejectedValueOnce(apiError(401, { detail: '需要登入' }))
+        .mockResolvedValue({ isGuest: true, limit: 10, remaining: 7, resetsAt: 'x' });
+      const { result } = renderHook(() => useGuestQuota(true));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      expect(result.current.status).toBe('closed');
+      await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+      expect(result.current).toMatchObject({ status: 'ready', remaining: 7 });
+      expect(apiGet).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('真的關閉時最多只多重查兩次，之後停在 closed、不會一直打請求', async () => {
+    vi.useFakeTimers();
+    try {
+      apiGet.mockRejectedValue(apiError(503, { code: 'guest_unavailable', detail: 'x' }));
+      const { result } = renderHook(() => useGuestQuota(true));
+      await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+      expect(result.current.status).toBe('closed');
+      expect(apiGet).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('一般的伺服器暫時錯誤仍是 unknown，使用者還可以嘗試翻譯', async () => {
     apiGet.mockRejectedValue(apiError(502, {}));
     const { result } = renderHook(() => useGuestQuota(true));
