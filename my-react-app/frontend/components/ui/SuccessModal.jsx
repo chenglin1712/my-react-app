@@ -51,7 +51,7 @@ const SuccessModal = ({ show, text, icon, onClose, closeLabel = "關閉" }) => {
         tabIndex={-1}
         ref={boxRef}
       >
-        {icon ?? <div className="yy-modal-icon" aria-hidden="true">✓</div>}
+        {icon ? <div className="yy-modal-lottie" aria-hidden="true">{icon}</div> : <div className="yy-modal-icon" aria-hidden="true">✓</div>}
         <p className="yy-modal-text" id={textId}>{text}</p>
         {onClose && (
           <button type="button" className="yy-btn-outline yy-modal-close" onClick={onClose}>

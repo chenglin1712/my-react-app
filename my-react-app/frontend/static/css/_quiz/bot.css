@@ -30,6 +30,25 @@
     transition: opacity 120ms ease-out, transform 120ms ease-out, visibility 0s linear 120ms;
 }
 
+/* 換頁轉場（src/routeTransition.jsx）是整頁交叉淡入，聊天視窗若算在整頁裡會跟著淡出淡入、每次換頁閃一下。
+   展開中的視窗自己取名、這一組不做任何動畫：換頁時原地不動（玻璃後面的頁面照常淡入）。
+   收合的不取名：/bot 頁另有一份視窗，同名會讓整個轉場被瀏覽器略過。 */
+.bot-overlay[data-open="true"] {
+    view-transition-name: yy-bot;
+}
+
+::view-transition-group(yy-bot) {
+    animation: none;
+}
+
+::view-transition-old(yy-bot) {
+    display: none;
+}
+
+::view-transition-new(yy-bot) {
+    animation: none;
+}
+
 /* 第一次掛載（或從 display:none 回來）時也從收合狀態展開；不支援的瀏覽器就直接出現 */
 @starting-style {
     .bot-overlay[data-open="true"] {

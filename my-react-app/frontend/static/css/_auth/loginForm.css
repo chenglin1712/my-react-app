@@ -134,3 +134,46 @@
     transform: none;
   }
 }
+
+/* 登入成功：卡片內就地確認（不跳彈窗）。按鈕變成已登入、下方一行說明與「立即前往」 */
+.login-button.login-button:disabled:has(.login-button-done) {
+    background-color: var(--yy-calm-accent);
+    color: var(--yy-calm-accent-on);
+    cursor: default;
+}
+.login-button-done {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+.login-success {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    margin-top: 12px;
+}
+.login-success .login-success-text {
+    margin: 0;
+    color: var(--yy-calm-text);
+}
+.login-success-skip {
+    min-height: 44px;
+    padding: 0 12px;
+    background: none;
+    border: 0;
+    color: var(--yy-calm-accent);
+    font-size: var(--yy-text-sm);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .login-success {
+    animation: login-success-in var(--dur-fast) var(--ease-out) both;
+  }
+  @keyframes login-success-in {
+    from { opacity: 0; transform: translateY(4px); }
+  }
+}

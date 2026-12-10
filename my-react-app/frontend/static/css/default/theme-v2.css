@@ -1158,6 +1158,18 @@
   color: var(--yy-ink-on-light); /* 稽核 D1-07：淡金底上的墨字，深色模式不跟著變亮 */
   margin: 0 auto 18px;
 }
+/* 自訂動畫容器（register／reset 的 Lottie）：固定尺寸，否則 svg 會撐到整個視窗寬 */
+.yy-modal-lottie {
+  width: 96px;
+  height: 96px;
+  margin: 0 auto 12px;
+  overflow: hidden;
+}
+.yy-modal-lottie > div,
+.yy-modal-lottie svg {
+  width: 100%;
+  height: 100%;
+}
 .yy-modal-close {
   margin-top: 18px;
   min-height: var(--yy-control-md);
