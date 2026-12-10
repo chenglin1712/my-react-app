@@ -1,13 +1,10 @@
 import "../../static/css/_auth/loginForm.css"
-import { Mail, User } from "lucide-react"
+import { Check, Mail, User } from "lucide-react"
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Alert } from "react-bootstrap";
 import { signInWithEmailAndPassword } from "firebase/auth";
 import { auth } from "../../../firebase";
-import { loadSuccessAnimation } from "../../src/animations/loaders";
-import SuccessModal from "../ui/SuccessModal";
-import { useLottieAnimation } from "@hooks/useLottieAnimation";
 import { clearAdminSession, markAdminSession } from "../../src/_admin/session/adminSession";
 import { authErrorMessage } from "@utils/firebaseAuthErrors";
 import AuthField from "./AuthField";
@@ -131,9 +128,20 @@ const LoginForm = ({ onSwitchToRegister, variant = "member", defaultEmail = "" }
         }
     };
 
-    //載入動畫
+    // 登入成功：不再跳滿版彈窗與 Lottie 動畫，改在登入卡片內就地確認（按鈕變「已登入」、下方一行說明），
+    // 時間到自動導頁；按「立即前往」或 Esc 可以不用等（仍會等登入狀態同步完成）。
     const [isLogin, setIsLogin] = useState(false);
-    const animation = useLottieAnimation({ loadAnimationData: loadSuccessAnimation, enabled: isLogin });
+    const skipButtonRef = useRef(null);
+    useEffect(() => {
+        if (!isLogin) return undefined;
+        // 送出鈕此時已停用，焦點移到「立即前往」，鍵盤與報讀器使用者才接得上
+        skipButtonRef.current?.focus();
+        const onKeyDown = (event) => {
+            if (event.key === "Escape") skipWait();
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, [isLogin]);
     // 稽核 FE1-21：有 next 時不是去首頁，成功提示要依實際目的地寫
     const successText = isAdminVariant
         ? "登入成功！正在確認後台權限"
@@ -167,10 +175,18 @@ const LoginForm = ({ onSwitchToRegister, variant = "member", defaultEmail = "" }
                     autoComplete="current-password"
                 />
                 <a className="forgot-pass" href="/forgot" onClick={(e) => { e.preventDefault(); navigate("/forgot"); }}>忘記密碼？</a>
-                <button type="submit" className="login-button" disabled={isSubmitting}>
-                    {isSubmitting ? "登入中…" : (isAdminVariant ? "登入後台" : "登入")}
+                <button type="submit" className="login-button" disabled={isSubmitting || isLogin}>
+                    {isLogin ? (
+                        <span className="login-button-done"><Check size={18} aria-hidden="true" />已登入</span>
+                    ) : (isSubmitting ? "登入中…" : (isAdminVariant ? "登入後台" : "登入"))}
                 </button>
             </form>
+            {isLogin && (
+                <div className="login-success" role="status">
+                    <p className="login-success-text">{successText}</p>
+                    <button type="button" className="login-success-skip" ref={skipButtonRef} onClick={skipWait}>立即前往</button>
+                </div>
+            )}
             {!isAdminVariant && (
                 <p>還沒有帳號？
                     {onSwitchToRegister ? (
@@ -180,8 +196,6 @@ const LoginForm = ({ onSwitchToRegister, variant = "member", defaultEmail = "" }
                     )}
                 </p>
             )}
-
-            <SuccessModal show={isLogin} text={successText} icon={<div ref={animation} />} onClose={skipWait} closeLabel="立即前往" />
         </div>
     );
 };
