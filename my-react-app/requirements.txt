@@ -1,5 +1,5 @@
 # Web Frameworks
-Django==6.1.3
+Django==6.1.4
 djangorestframework==3.18.3
 django-cors-headers==4.9.0
 django-ratelimit==4.1.0
@@ -7,19 +7,19 @@ drf-yasg==1.21.18
 gunicorn==27.0.1
 whitenoise==6.12.0
 django-redis==7.0.0
-redis==8.2.0
+redis==8.2.1
 
 # FastAPI / ASGI
-fastapi==0.165.0
-uvicorn==0.54.0
-python-multipart==0.0.34
-starlette==1.10.0
+fastapi==0.168.3
+uvicorn==0.58.0
+python-multipart==0.0.37
+starlette==1.11.0
 slowapi==0.1.10
 
 # Database
-sqlalchemy==2.1.9
+sqlalchemy==2.1.10
 alembic==1.20.1
-dj-database-url==3.1.2
+dj-database-url==3.2.0
 psycopg2-binary==2.9.13
 
 # Firebase
@@ -28,7 +28,7 @@ firebase-admin==7.8.0
 cryptography==50.0.2
 
 # AI / ML
-anthropic==2.14.0
+anthropic==2.22.0
 # torch/torchaudio must be installed together from pytorch.org with matching CUDA version.
 # Example (CPU): pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 # 這兩個不在 requirements.lock 裡（要從 PyTorch 自己的 index 裝）。
