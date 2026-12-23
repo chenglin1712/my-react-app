@@ -223,7 +223,9 @@ jobs:
       - name: pip-audit (hash-pinned lock files)
         run: |
           pip install pip-audit==2.10.1
-          pip-audit -r requirements.lock -r requirements-dev.lock --require-hashes --disable-pip
+          # Pillow 13.0.0 的 CVE-2026-137940（ImageMath 整數除法溢位，要用 ImageMath 對特製 TIFF 做除法才會觸發）目前沒有修正版；
+          # 本專案沒有使用 ImageMath，暫時接受。Pillow 出修正版後請升版並移除這行 --ignore-vuln。
+          pip-audit -r requirements.lock -r requirements-dev.lock --require-hashes --disable-pip --ignore-vuln CVE-2026-137940
           grep -E '^(torch|torchaudio)==' requirements-torch.lock | sed -E 's/\+cpu.*//' > "$RUNNER_TEMP/torch-versions.txt"
           test "$(wc -l < "$RUNNER_TEMP/torch-versions.txt")" = "2"
           pip-audit -r "$RUNNER_TEMP/torch-versions.txt" --no-deps --disable-pip

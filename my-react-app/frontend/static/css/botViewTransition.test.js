@@ -11,9 +11,13 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const bot = readFileSync(join(ROOT, "_quiz/bot.css"), "utf8")
-  .replace(/\r\n/g, "\n")
-  .replace(/\/\*[\s\S]*?\*\//g, "");
+const read = (file) =>
+  readFileSync(join(ROOT, file), "utf8")
+    .replace(/\r\n/g, "\n")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
+const bot = read("_quiz/bot.css");
+// ::view-transition 選擇器依 designGuard 只能寫在 theme-v2.css 的換頁轉場區塊
+const theme = read("default/theme-v2.css");
 
 describe("AI 助手：換頁轉場不跟著整頁閃", () => {
   it("展開中的視窗有自己的 view-transition-name（收合的不取名，避免與 /bot 頁的那份重名）", () => {
@@ -22,8 +26,9 @@ describe("AI 助手：換頁轉場不跟著整頁閃", () => {
   });
 
   it("它那一組不做交叉淡入，也不做位置動畫：只顯示新畫面，原地不動", () => {
-    expect(bot).toMatch(/::view-transition-group\(yy-bot\)\s*\{[^}]*animation:\s*none/);
-    expect(bot).toMatch(/::view-transition-old\(yy-bot\)\s*\{[^}]*display:\s*none/);
-    expect(bot).toMatch(/::view-transition-new\(yy-bot\)\s*\{[^}]*animation:\s*none/);
+    expect(theme).toMatch(/::view-transition-group\(yy-bot\)\s*\{[^}]*animation:\s*none/);
+    expect(theme).toMatch(/::view-transition-old\(yy-bot\)\s*\{[^}]*display:\s*none/);
+    expect(theme).toMatch(/::view-transition-new\(yy-bot\)\s*\{[^}]*animation:\s*none/);
+    expect(bot).not.toContain("::view-transition");
   });
 });
