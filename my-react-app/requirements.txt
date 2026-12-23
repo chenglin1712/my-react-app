@@ -7,28 +7,28 @@ drf-yasg==1.21.18
 gunicorn==27.0.1
 whitenoise==6.12.0
 django-redis==7.0.0
-redis==8.2.0
+redis==8.2.1
 
 # FastAPI / ASGI
-fastapi==0.165.0
-uvicorn==0.54.0
-python-multipart==0.0.34
-starlette==1.10.0
+fastapi==0.168.3
+uvicorn==0.58.0
+python-multipart==0.0.37
+starlette==1.11.2
 slowapi==0.1.10
 
 # Database
-sqlalchemy==2.1.9
+sqlalchemy==2.1.10
 alembic==1.20.1
-dj-database-url==3.1.2
+dj-database-url==3.2.0
 psycopg2-binary==2.9.13
 
 # Firebase
 firebase-admin==7.8.0
 # 詞素診斷 token 的驗證式加密（firebase-admin 也會帶入，這裡明確列出，不要依賴間接相依）
-cryptography==50.0.2
+cryptography==51.0.1
 
 # AI / ML
-anthropic==2.14.0
+anthropic==2.23.0
 # torch/torchaudio must be installed together from pytorch.org with matching CUDA version.
 # Example (CPU): pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 # 這兩個不在 requirements.lock 裡（要從 PyTorch 自己的 index 裝）。
@@ -55,10 +55,10 @@ pydub==0.25.1
 soundfile==0.14.0
 
 # HTTP / Networking
-httpx==0.29.0
+httpx==0.28.1
 beautifulsoup4==4.15.0
 
 # Utilities
 pydantic==2.14.4
 python-dotenv==1.2.4
-sentry-sdk==2.75.0
+sentry-sdk==3.0.2

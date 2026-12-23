@@ -30,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -52,7 +52,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -210,7 +210,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -230,16 +230,14 @@ jobs:
           test "$(wc -l < "$RUNNER_TEMP/torch-versions.txt")" = "2"
           pip-audit -r "$RUNNER_TEMP/torch-versions.txt" --no-deps --disable-pip
 
-      # 已知且判定可暫時接受的 npm 公告：firebase 底下 @firebase/firestore 巢狀的 @grpc/grpc-js@1.9.16，
-      # 只有 @firebase/firestore 的 Node 入口才會載入，瀏覽器打包不含；npm 建議的修法是降級 firebase，不可行。
-      # 不是整個步驟都放行：只放行這兩個公告編號（GHSA），以及因它們而被連帶標記的四個套件名稱；
-      # 出現任何其他公告編號（即使是同一個套件）或其他套件就失敗。處理掉之後（firebase 換掉巢狀版本）把集合清空。
+      # 有漏洞就擋下合併。2026-12 升到 firebase 13.5 後，原本暫時放行的兩個 @grpc/grpc-js 公告已消失，放行清單清空。
+      # 日後若又有無法立即修的公告，把公告編號（GHSA）與受連帶標記的套件名稱填進下面兩個集合，並寫明理由。
       - name: npm audit (production dependencies)
         run: |
           npm audit --omit=dev --json > "$RUNNER_TEMP/npm-audit.json" || true
           node -e '
-            const packages = new Set(["@grpc/grpc-js", "@firebase/firestore", "@firebase/firestore-compat", "firebase"]);
-            const advisories = new Set(["GHSA-m9gg-hp2v-232j", "GHSA-f596-whhp-79r4"]);
+            const packages = new Set([]);
+            const advisories = new Set([]);
             const report = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
             if (report.error) { console.error("npm audit 失敗：", report.error); process.exit(1); }
             const unexpected = [];

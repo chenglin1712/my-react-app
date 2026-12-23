@@ -50,6 +50,12 @@ updates:
       # 8 個 @tiptap/* 必須同版本一起升（見檔頭說明），所以含大版本也合成一個 PR
       tiptap:
         patterns: ["@tiptap/*"]
+    ignore:
+      # jsdom 30 起要求 Node ^24.15；31 換了 CSS 引擎，會依固定的 1024x768 視窗套用媒體查詢，
+      # 桌面版測試（vite.config.js 開了 css: true）因此找不到導覽按鈕（2026-12 評估）。
+      # 只影響測試環境；要升時先調整那些測試，再移除這條 ignore。
+      - dependency-name: "jsdom"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: pip
     directory: /my-react-app
@@ -66,6 +72,8 @@ updates:
     ignore:
       - dependency-name: "torch"
       - dependency-name: "torchaudio"
+      # firebase-admin 把 httpx 釘死在 0.28.1，單獨升版會讓整份相依解析不出來。
+      - dependency-name: "httpx"
 
   - package-ecosystem: docker
     directory: /my-react-app/backend
