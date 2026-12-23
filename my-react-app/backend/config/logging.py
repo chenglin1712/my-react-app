@@ -35,7 +35,10 @@ def get_logging_config(log_filename: str) -> dict:
     超過 LOG_MAX_BYTES 就 rotate，最多保留 LOG_BACKUP_COUNT 份舊檔。
     環境變數在呼叫當下才讀取（而非 import 當下），確保呼叫端先跑過
     load_dotenv() 的話一定讀得到 .env 裡的覆寫值。"""
-    log_dir = os.getenv("LOG_DIR", os.path.join(BASE_DIR, "logs"))
+    log_dir = os.getenv("LOG_DIR") or os.path.join(BASE_DIR, "logs")
+    # 相對路徑以專案根目錄為基準，不依賴啟動時所在的目錄
+    if not os.path.isabs(log_dir):
+        log_dir = os.path.normpath(os.path.join(BASE_DIR, log_dir))
     log_level = os.getenv("LOG_LEVEL", "INFO")
     log_max_bytes = int(os.getenv("LOG_MAX_BYTES", 10 * 1024 * 1024))
     log_backup_count = int(os.getenv("LOG_BACKUP_COUNT", 5))

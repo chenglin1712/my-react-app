@@ -49,7 +49,7 @@ if missing_required:
 if __name__ == "__main__":
     uvicorn.run(
         "core.asgi:application",
-        host="127.0.0.1",
-        port=8000,
+        host=os.getenv("DJANGO_HOST") or "127.0.0.1",
+        port=int(os.getenv("DJANGO_PORT") or "8000"),
         reload=False
     )

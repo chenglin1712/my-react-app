@@ -179,7 +179,7 @@ async def _analyze_uploaded_image(file):
         )
         raise HTTPException(status_code=400, detail="圖片內容是空的，請重新選擇圖片再試一次")
 
-    # 已查明「Bad image data.」的實際根因：本機素材庫（Z:\Desktop\win\
+    # 已查明「Bad image data.」的實際根因：本機素材庫（素材資料夾/
     # <族語>\<分類>\images\）裡有大量檔案雖然副檔名是 .jpg/.png，內容其實
     # 是 RIFF/WAVE 音檔（推測是製作素材時的匯出腳本把音檔跟圖檔的副檔名
     # 對錯）——抽查布農/排灣/阿美三個族語的 images 資料夾，約 40~48% 的

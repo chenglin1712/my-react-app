@@ -9,6 +9,19 @@
 import os
 import threading
 
+# 專案根目錄（backend/config/ 往上兩層）。相對路徑以它為基準，不依賴「從哪個目錄啟動」，
+# 這樣同一份 .env 寫法在不同電腦、不同資料夾都能用。
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def resolve_service_account_path(raw: str | None) -> str | None:
+    """服務帳戶金鑰路徑：未設定（空白）回傳 None，維持「沒設定就沒有 Firebase」的行為；
+    相對路徑以專案根目錄為基準；絕對路徑原樣使用（本機現有 .env 不受影響）。"""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    return raw if os.path.isabs(raw) else os.path.normpath(os.path.join(PROJECT_ROOT, raw))
+
 _firebase_initialized = False
 # P5 辭典媒體自主化的 migrate_dictionary_media 指令用 asyncio.to_thread 讓多個
 # worker（--concurrency）併發呼叫 upload_media_object，第一次呼叫時這些 worker
@@ -30,11 +43,11 @@ def ensure_firebase_initialized() -> None:
     with _init_lock:
         if _firebase_initialized:
             return
-        sa_path = os.getenv("FIREBASE_SERVICE_ACCOUNT_PATH")
+        sa_path = resolve_service_account_path(os.getenv("FIREBASE_SERVICE_ACCOUNT_PATH"))
         if not sa_path:
             raise EnvironmentError(
-                "FIREBASE_SERVICE_ACCOUNT_PATH 未設定，"
-                "請在 .env 填入 Firebase 服務帳戶金鑰路徑。"
+                "FIREBASE_SERVICE_ACCOUNT_PATH 未設定，，"
+                "請在 .env 填入 Firebase 服務帳戶金鑰路徑（可寫相對於專案根目錄的路徑）。"
             )
         import firebase_admin
         from firebase_admin import credentials

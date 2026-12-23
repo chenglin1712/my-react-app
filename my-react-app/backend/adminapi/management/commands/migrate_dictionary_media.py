@@ -108,7 +108,9 @@ class Command(BaseCommand):
         parser.add_argument("--concurrency", type=int, default=4, help="同時執行幾個 worker（預設 4，必須 >= 1）")
 
     def handle(self, *args, **options):
-        if not os.getenv("FIREBASE_SERVICE_ACCOUNT_PATH"):
+        from config.firebase_init import resolve_service_account_path
+
+        if not resolve_service_account_path(os.getenv("FIREBASE_SERVICE_ACCOUNT_PATH")):
             raise CommandError("尚未設定 FIREBASE_SERVICE_ACCOUNT_PATH，無法初始化 Firebase Admin SDK")
         bucket_name = os.getenv("VITE_FIREBASE_STORAGE_BUCKET")
         if not bucket_name:

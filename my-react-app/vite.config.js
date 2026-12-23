@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 import process from 'node:process'
 
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -30,8 +30,23 @@ function testEnv() {
   return values
 }
 
+// 開發伺服器的可攜設定（預設值＝本機現況；換電腦只要在 .env 設定，不必改程式）：
+//   VITE_PROXY_DJANGO   Django 位址，預設 http://127.0.0.1:8000
+//   VITE_PROXY_FASTAPI  FastAPI 位址，預設 http://127.0.0.1:8001
+//   VITE_WATCH_POLLING  檔案監看是否用輪詢，預設 true（專案放在網路磁碟時需要）；放在本機硬碟請設 false，較省 CPU
+const devEnvFor = (mode) => {
+  const fileEnv = loadEnv(mode, process.cwd(), 'VITE_')
+  return (name, fallback) => process.env[name] || fileEnv[name] || fallback
+}
+
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const devEnv = devEnvFor(mode)
+  const DJANGO = devEnv('VITE_PROXY_DJANGO', 'http://127.0.0.1:8000')
+  const FASTAPI = devEnv('VITE_PROXY_FASTAPI', 'http://127.0.0.1:8001')
+  // 專案放在網路磁碟需要輪詢；寫 false／False／0 都會關掉
+  const WATCH_POLLING = !['false', '0'].includes(devEnv('VITE_WATCH_POLLING', 'true').toLowerCase())
+  return {
   plugins: [react(), tailwindcss()],
   // frontend/ 底下有 src/、components/、hooks/、utils/ 四個平行的頂層目錄
   // （FE-1），彼此之間只能用 `../../components/ui/...` 這種相對路徑互相
@@ -81,75 +96,76 @@ export default defineConfig({
   },
   server: {
     watch: {
-      usePolling: true,
+      usePolling: WATCH_POLLING,
       interval: 1000,
     },
     proxy: {
       '/api/v1/vision': {
-        target: 'http://127.0.0.1:8001',
+        target: FASTAPI,
         changeOrigin: true,
         secure: false,
       },
       '/api/v1/dictionary': {
-        target: 'http://127.0.0.1:8001',
+        target: FASTAPI,
         changeOrigin: true,
         secure: false,
       },
       '/api/v1/translation': {
-        target: 'http://127.0.0.1:8001',
+        target: FASTAPI,
         changeOrigin: true,
         secure: false,
       },
       '/api/v1/morphology': {
-        target: 'http://127.0.0.1:8001',
+        target: FASTAPI,
         changeOrigin: true,
         secure: false,
       },
       '/api/v1/quiz/compare_audio': {
-        target: 'http://127.0.0.1:8001',
+        target: FASTAPI,
         changeOrigin: true,
         secure: false,
       },
       '/api/v1/quiz/generate_quiz_frontend': {
-        target: 'http://127.0.0.1:8001',
+        target: FASTAPI,
         changeOrigin: true,
         secure: false,
       },
       '/api/v1/quiz/submit_answer_frontend': {
-        target: 'http://127.0.0.1:8001',
+        target: FASTAPI,
         changeOrigin: true,
         secure: false,
       },
       '/crawler': {
-        target: 'http://127.0.0.1:8000',
+        target: DJANGO,
         changeOrigin: true,
         secure: false,
       },
       '/AIModel': {
-        target: 'http://127.0.0.1:8000',
+        target: DJANGO,
         changeOrigin: true,
         secure: false,
       },
       '/CrosswordPuzzle': {
-        target: 'http://127.0.0.1:8000',
+        target: DJANGO,
         changeOrigin: true,
         secure: false,
       },
       '/adminapi': {
-        target: 'http://127.0.0.1:8000',
+        target: DJANGO,
         changeOrigin: true,
         secure: false,
       },
       '/api/v1/listening': {
-        target: 'http://127.0.0.1:8001',
+        target: FASTAPI,
         changeOrigin: true,
         secure: false,
       },
       '/api/v1/sentence': {
-        target: 'http://127.0.0.1:8001',
+        target: FASTAPI,
         changeOrigin: true,
         secure: false,
       },
     },
+  }
   }
 })

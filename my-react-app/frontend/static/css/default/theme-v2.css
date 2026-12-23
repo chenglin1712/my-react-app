@@ -577,6 +577,16 @@
     animation: yy-overlay-in var(--dur-base) var(--ease-out) both;
     mix-blend-mode: normal;
   }
+  /* AI 助手視窗（_quiz/bot.css 給展開中的視窗取名 yy-bot）：換頁時不跟著整頁淡出淡入，原地不動 */
+  ::view-transition-group(yy-bot) {
+    animation: none;
+  }
+  ::view-transition-old(yy-bot) {
+    display: none;
+  }
+  ::view-transition-new(yy-bot) {
+    animation: none;
+  }
 }
 
 /* ---------- 捲動進場與載入骨架 ---------- */
