@@ -1,8 +1,8 @@
 """建立／更新「千詞表對照表」：把官方 2026 學習詞表的每個詞形，對辭典做唯讀比對後存進 Django 的 Wordlist* 表。
 預設只預覽（dry-run），加 --apply 才寫入。【這個指令完全不寫辭典（dictionary_db）】。
 
-  python manage.py build_wordlist_mapping --csv-dir "Z:/Desktop/win/族語單詞驗證"             # 預覽
-  python manage.py build_wordlist_mapping --csv-dir "Z:/Desktop/win/族語單詞驗證" --apply
+  python manage.py build_wordlist_mapping --csv-dir "<CSV 資料夾路徑>"             # 預覽
+  python manage.py build_wordlist_mapping --csv-dir "<CSV 資料夾路徑>" --apply
   python manage.py build_wordlist_mapping --csv-dir ... --tribe paiwan
 
 語別採題庫標示（見 adminapi/wordlist_mapping.TARGETS）。每族需要恰好一份檔名含該語別的 CSV（xlsx 請先另存 CSV）。

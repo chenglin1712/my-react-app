@@ -1,0 +1,30 @@
+# 學校 Windows 主機用 Docker 執行時的覆寫檔（備案；一般建議用 scripts/windows 的原生安裝）。
+#
+#   docker compose -f docker-compose.yml -f docker-compose.school.yml up --build
+#
+# 與 docker-compose.yml 的差別：
+#   - 資料庫改連「學校主機上的 PostgreSQL」（容器內用 host.docker.internal 找宿主機，localhost 指的是容器自己）。
+#   - 不掛載 SQLite 檔（走 PostgreSQL 時用不到，且檔案不存在時 Docker 會建出同名資料夾造成混亂）。
+#   - 把根目錄的 serviceAccountKey.json 以唯讀掛進容器，供 Firebase 驗證使用。
+# 需要在根目錄 .env 另外加兩行（compose 會自動從 .env 讀取，給容器用的資料庫位址）：
+#   DATABASE_URL_DOCKER=postgresql://postgres:密碼@host.docker.internal:5432/yuanyu_django
+#   DICTIONARY_DATABASE_URL_DOCKER=postgresql://postgres:密碼@host.docker.internal:5432/yuanyu_dictionary
+# 宿主機的 PostgreSQL 要允許來自 Docker 的連線（postgresql.conf 的 listen_addresses、pg_hba.conf），見 docs/SCHOOL_WINDOWS_SETUP.md。
+# 需要 Docker Compose 2.24 以上（使用 !reset 清掉原本的 SQLite 掛載）。
+
+services:
+  django:
+    environment:
+      DATABASE_URL: ${DATABASE_URL_DOCKER:?請在 .env 設定 DATABASE_URL_DOCKER（見檔案開頭說明）}
+      DICTIONARY_DATABASE_URL: ${DICTIONARY_DATABASE_URL_DOCKER:?請在 .env 設定 DICTIONARY_DATABASE_URL_DOCKER}
+      FIREBASE_SERVICE_ACCOUNT_PATH: /app/serviceAccountKey.json
+    volumes: !reset
+      - ./serviceAccountKey.json:/app/serviceAccountKey.json:ro
+
+  fastapi:
+    environment:
+      DATABASE_URL: ${DATABASE_URL_DOCKER:?請在 .env 設定 DATABASE_URL_DOCKER（見檔案開頭說明）}
+      DICTIONARY_DATABASE_URL: ${DICTIONARY_DATABASE_URL_DOCKER:?請在 .env 設定 DICTIONARY_DATABASE_URL_DOCKER}
+      FIREBASE_SERVICE_ACCOUNT_PATH: /app/serviceAccountKey.json
+    volumes: !reset
+      - ./serviceAccountKey.json:/app/serviceAccountKey.json:ro

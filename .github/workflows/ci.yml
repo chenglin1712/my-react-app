@@ -127,6 +127,10 @@ jobs:
       - name: Install remaining Python dependencies (hash-verified)
         run: pip install --require-hashes -r requirements-dev.lock && pip check
 
+      - name: Portability guard (no hard-coded local paths)
+        working-directory: my-react-app
+        run: python scripts/check_no_local_paths.py
+
       - name: Django tests (CrosswordPuzzle / crawler / AIModel)
         working-directory: my-react-app/backend
         run: python manage.py test

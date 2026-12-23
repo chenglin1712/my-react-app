@@ -6,6 +6,7 @@
 來源是 DICTIONARY_DATABASE_URL／DATABASE_URL 所指的資料庫；如果目前辭典本身就是 SQLite（沒有設定 PostgreSQL），拒絕執行。
 只讀取來源；寫入的只有新備份檔（以及 --install 時另存的舊檔）。
 """
+import os
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
@@ -14,7 +15,8 @@ from adminapi import dictionary_sqlite_export as X
 from dictionary_db import connect as C
 
 DEFAULT_TARGET = Path(C.DB_PATH)
-DEFAULT_BACKUP_DIR = Path("Z:/Desktop/win/pg_backups")
+# 舊備份的存放資料夾：環境變數 PG_BACKUP_DIR 優先，否則用專案根目錄的 backups/（已在 .gitignore），不綁定任何電腦的路徑
+DEFAULT_BACKUP_DIR = Path(os.getenv("PG_BACKUP_DIR") or (Path(os.path.abspath(__file__)).parents[4] / "backups"))
 
 
 class Command(BaseCommand):

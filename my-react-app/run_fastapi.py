@@ -56,7 +56,7 @@ if __name__ == "__main__":
     from fastAPI.main import app  # noqa: E402  直接 import，不依賴 reload subprocess 重新解析路徑
     uvicorn.run(
         app,
-        host="127.0.0.1",
-        port=8001,
+        host=os.getenv("FASTAPI_HOST") or "127.0.0.1",
+        port=int(os.getenv("FASTAPI_PORT") or "8001"),
         log_config=None,  # 不用 uvicorn 內建的純文字 log 設定，改用 fastAPI.main 已套用的 JSON + rotation
     )

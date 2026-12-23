@@ -49,6 +49,8 @@ pip install -r requirements-dev.txt
 
 複製 `.env.example` 為 `.env`，依註解填入：Firebase 專案設定、Anthropic Claude API Key（AI 對話／翻譯）、Google Cloud Vision API 金鑰（影像辨識）、Cloudinary（圖片上傳）等。`.env` 已加進 `.gitignore`，不會被提交。
 
+要把專案搬到另一台 Windows 電腦（例如學校主機）執行，請看 [docs/SCHOOL_WINDOWS_SETUP.md](docs/SCHOOL_WINDOWS_SETUP.md)（含一鍵安裝、啟動與資料庫搬移腳本）。
+
 ### 本機開發的兩個旗標
 
 - `DJANGO_DEBUG`：只控制錯誤訊息詳細度、SQL echo 這類除錯資訊，**不影響是否驗證身份**。
