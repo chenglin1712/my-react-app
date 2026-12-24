@@ -57,7 +57,7 @@
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
-    "firebase-tools": "^15.37.0",
+    "firebase-tools": "^16.0.1",
     "globals": "^17.15.0",
     "jsdom": "^29.1.1",
     "tailwindcss": "^4.3.2",
