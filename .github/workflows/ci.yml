@@ -216,6 +216,11 @@ jobs:
           cache: npm
           cache-dependency-path: my-react-app/package-lock.json
 
+      # 實際安裝的是 *.lock。只改 requirements*.txt 沒重編鎖定檔時，其他工作照舊版安裝仍會通過，
+      # 升級卻沒有生效，下面的掃描掃到的也是舊版。
+      - name: Lock files match requirements
+        run: python scripts/check_lock_sync.py
+
       # 稽核 SUP-7：鎖定檔把版本釘死，之後才公開的漏洞不會自己出現，要定期對漏洞資料庫比對。
       # 這一步會擋下合併：新增或沿用有已知漏洞的版本時，要先升版（UPGRADE_PACKAGES="套件" scripts/compile_requirements.sh）。
       # requirements-torch.lock 的 +cpu 版本不在 PyPI，pip-audit 查不到：另外把版本號去掉 +cpu 後單獨掃一次
