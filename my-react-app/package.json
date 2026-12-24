@@ -28,7 +28,7 @@
     "@tiptap/react": "3.35.3",
     "@tiptap/starter-kit": "3.35.3",
     "axios": "^1.23.0",
-    "bootstrap": "^5.3.8",
+    "bootstrap": "^5.3.9",
     "dompurify": "^3.5.2",
     "firebase": "^13.5.0",
     "lottie-web": "^5.13.0",
