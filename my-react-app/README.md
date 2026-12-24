@@ -153,6 +153,7 @@ python manage.py purge_guest_trial_usage                          # 清除超過
 - 模擬只能說明模型在「真實機制跟它不一樣」的世界裡的表現，以及評估流程沒有洩漏答案（負對照：只有一種整體能力時，規則熟練度模型不該贏）；**不是對真人有效的證據**。
 - `evaluate_rule_skill_events` 比較的是預測準確度，預測得準不代表適性出題讓人學得更好——那需要隨機對照或前後測。事件或使用者太少時只列描述性數字、不下結論。
 - 適性選題會把挑中的字從四種題型共用的候選池取走，所以後面題型（例如句子排序）拿到的字會跟關閉旗標時不同；一份測驗裡仍不會有兩題考同一個字。
+- 下面用到 Firebase emulator 的測試需要 **Java 25 以上**（firebase-tools 16 起）；只開發、啟動伺服器不需要。
 - Firestore 規則的行為測試：`firebase emulators:exec --only firestore "npx vitest run --config vitest.rules.config.js firestore.rules.test.js"`；伺服器端狀態的交易行為測試需要 emulator：`firebase emulators:exec --only firestore "python -m pytest backend/fastAPI/tests/test_rule_state_store_firestore.py"`（沒有 emulator 時該檔自動略過）。
 
 ## 前端的全站行為
