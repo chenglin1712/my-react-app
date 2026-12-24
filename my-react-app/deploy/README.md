@@ -224,7 +224,7 @@ iPhone 用 Safari 的「分享 → 加入主畫面」。
 | `LLM_MAX_RETRIES` | LLM 重試次數，預設 1 |
 | `LLM_BREAKER_THRESHOLD` | 連續失敗幾次後暫停呼叫，預設 5 |
 | `LLM_BREAKER_COOLDOWN_SECONDS` | 暫停多久後再試探，預設 30 |
-| `SENTRY_DSN` | 建議設定。Django 與 FastAPI 都已接上 Sentry，沒設定就不會送出任何錯誤告警（`deploy.sh` 缺少時只印警告、不中止）。`config/sentry_init.py` 的 `data_collection` 已關閉使用者身分、cookie，以及 Sentry 請求內容、AI 對話、資料庫參數欄位的收集（錯誤堆疊裡的區域變數仍會附上，只依名稱過濾密碼與 token 等） |
+| `SENTRY_DSN` | 建議設定。Django 與 FastAPI 都已接上 Sentry，沒設定就不會送出任何錯誤告警（`deploy.sh` 缺少時只印警告、不中止）。`config/sentry_init.py` 的 `data_collection` 已關閉使用者身分、cookie，以及 Sentry 請求內容、AI 對話、資料庫參數欄位的收集；錯誤堆疊的區域變數也不收集（裡面會帶登入憑證與請求內容）。例外訊息、log 文字與網址查詢字串仍可能含使用者輸入或 uid |
 
 調整 LLM 逾時時，逾時預算要由內而外逐層放大：LLM 最長等待 `(重試+1) × 單次逾時 + 退避`（預設約 55 秒）
 < gunicorn `--timeout`（75 秒，`docker-compose.prod.yml`）< nginx `proxy_read_timeout`（90 秒，`deploy/nginx.conf`）。
