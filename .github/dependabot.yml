@@ -5,6 +5,7 @@
 # - pip：Dependabot 更新的是 requirements*.txt 裡「直接」套件的版本。合併前要在 PR 分支上跑
 #   scripts/compile_requirements.sh（只升特定套件用 UPGRADE_PACKAGES="套件名"）重編 *.lock，
 #   否則實際安裝的（帶雜湊的）鎖定檔不會變。
+#   沒重編的話 CI 的「Lock files match requirements」會失敗（scripts/check_lock_sync.py）。
 #   torch／torchaudio 排除在外：實際安裝的是 PyTorch CPU index 的 +cpu 版（requirements-torch.lock），Dependabot
 #   會提議 PyPI 上的另一種版本，合併後也不會同步鎖定檔。這兩個要人工查新版，改 requirements.txt 後跑
 #   scripts/compile_requirements.sh torch，並確認 Docker 映像建得起來。
