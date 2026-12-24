@@ -40,7 +40,7 @@
     "react-router-dom": "^7.18.5",
     "react-sketch-canvas": "^8.0.0",
     "recharts": "^3.9.2",
-    "swiper": "^14.0.2"
+    "swiper": "^14.5.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
