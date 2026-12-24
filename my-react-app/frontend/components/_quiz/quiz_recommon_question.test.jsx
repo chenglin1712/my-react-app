@@ -230,6 +230,8 @@ describe('RecommendedQuizQuestion（FR-4b）', () => {
       apiPost.mockResolvedValueOnce({ user_model: {} });
       render(<RecommendedQuizQuestion tribe="tayal" />);
       await screen.findByRole('button', { name: '作答' });
+      // 計時在題目畫出來之後的 effect 才起算；先讓它跑完再快轉時間，否則機器忙時起點會落在快轉之後。
+      await act(async () => {});
 
       const before = fillRenders.count;
       act(() => { vi.advanceTimersByTime(65_000); });
@@ -254,6 +256,8 @@ describe('RecommendedQuizQuestion（FR-4b）', () => {
       apiPost.mockResolvedValue({ user_model: {} });
       render(<RecommendedQuizQuestion tribe="tayal" />);
       await screen.findByRole('button', { name: '作答' });
+      // 計時在題目畫出來之後的 effect 才起算；先讓它跑完再快轉時間，否則機器忙時起點會落在快轉之後。
+      await act(async () => {});
 
       act(() => { vi.advanceTimersByTime(10_000); });
       fireEvent.click(screen.getByRole('button', { name: '作答' }));

@@ -3,10 +3,12 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 from django.test import TestCase, Client, override_settings
 from django.urls import path
 
+from config.sentry_init import init_sentry
 from core import error_views
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -129,6 +131,21 @@ class SentryInitTest(TestCase):
     def test_startup_succeeds_with_sentry_dsn_set(self):
         result = self._run_check({"SENTRY_DSN": "https://fake@fake.ingest.sentry.io/123"})
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_personal_data_is_not_collected(self):
+        # sentry-sdk 3 的 data_collection 預設值比舊版收得多；這裡守住我們明確關掉的項目。
+        with mock.patch.dict(os.environ, {"SENTRY_DSN": "https://fake@fake.ingest.sentry.io/123"}), \
+                mock.patch("sentry_sdk.init") as init:
+            init_sentry(lambda: [])
+        options = init.call_args.kwargs
+        collection = options["data_collection"]
+        self.assertFalse(collection["user_info"])
+        self.assertEqual(collection["http_bodies"], [])
+        self.assertEqual(collection["cookies"], {"mode": "off"})
+        self.assertEqual(collection["gen_ai"], {"inputs": False, "outputs": False})
+        self.assertFalse(collection["database_query_data"])
+        self.assertEqual(collection["stack_frame_variables"]["mode"], "denylist")
+        self.assertFalse(options["attach_stacktrace"])
 
 
 class CsrfTrustedOriginsBlankEnvTest(TestCase):
