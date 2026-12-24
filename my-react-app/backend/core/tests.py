@@ -1,3 +1,4 @@
+import ast
 import json
 import os
 import subprocess
@@ -146,6 +147,50 @@ class SentryInitTest(TestCase):
         self.assertFalse(collection["database_query_data"])
         self.assertIs(collection["stack_frame_variables"], False)
         self.assertFalse(options["attach_stacktrace"])
+
+
+class UserInputNotLoggedTest(TestCase):
+    """例外訊息與 log 會進 Sentry：SQL 參數值與網址查詢字串不該出現在裡面。用原始碼檢查，新增的引擎或 log 才不會漏掉。"""
+
+    # 只讀寫辭典內容的匯出指令，不處理使用者輸入。
+    _EXEMPT = {"adminapi/dictionary_sqlite_export.py"}
+
+    def _calls(self):
+        for path in Path(BASE_DIR).rglob("*.py"):
+            name = path.relative_to(BASE_DIR).as_posix()
+            # 只略過測試檔本身；不能用「名稱含 test」判斷（rebuild_translation_attested_forms.py 也含這四個字）。
+            is_test = "tests" in path.parts or path.name == "tests.py" or path.name.startswith("test_") or path.name.endswith("_test_base.py")
+            if is_test or name in self._EXEMPT:
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig"))):
+                if isinstance(node, ast.Call):
+                    yield name, node
+
+    def test_every_engine_hides_sql_parameters(self):
+        engines, bad = 0, []
+        for name, node in self._calls():
+            if getattr(node.func, "id", getattr(node.func, "attr", None)) != "create_engine":
+                continue
+            engines += 1
+            if not any(k.arg == "hide_parameters" and getattr(k.value, "value", None) is True for k in node.keywords):
+                bad.append(f"{name}:{node.lineno}")
+        self.assertGreaterEqual(engines, 5)
+        self.assertEqual(bad, [])
+
+    def test_logs_do_not_contain_full_request_urls(self):
+        def is_request_url(node):
+            return isinstance(node, ast.Attribute) and node.attr == "url" and getattr(node.value, "id", None) == "request"
+
+        bad = []
+        for name, node in self._calls():
+            if not str(getattr(getattr(node.func, "value", None), "id", "")).endswith("logger"):
+                continue
+            # 連 str(request.url)、f-string 裡的也要抓到；request.url.path 之類只取部分的不算。
+            parts = [n for arg in [*node.args, *(k.value for k in node.keywords)] for n in ast.walk(arg)]
+            only_path = {id(n.value) for n in parts if isinstance(n, ast.Attribute) and n.attr == "path"}
+            if any(is_request_url(n) and id(n) not in only_path for n in parts):
+                bad.append(f"{name}:{node.lineno}")
+        self.assertEqual(bad, [])
 
 
 class CsrfTrustedOriginsBlankEnvTest(TestCase):

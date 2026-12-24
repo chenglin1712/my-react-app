@@ -86,6 +86,8 @@ _connect_args = {"check_same_thread": False} if _is_sqlite else {"connect_timeou
 engine = create_engine(
     _engine_url,
     echo=_DEBUG,
+    # 例外訊息不要帶 SQL 參數值（裡面是使用者輸入的查詢字詞等），它會進 log 與 Sentry。
+    hide_parameters=True,
     connect_args=_connect_args,
     poolclass=QueuePool,
     pool_size=int(os.getenv("DB_POOL_SIZE", "10")),

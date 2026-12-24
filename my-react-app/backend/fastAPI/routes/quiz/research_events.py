@@ -34,7 +34,7 @@ _database_url = sqlalchemy_url(_database_url)
 _engine = None
 if _database_url:
     _engine = create_engine(_database_url, pool_size=2, max_overflow=3, pool_timeout=5,
-                            pool_pre_ping=True, pool_recycle=1800)
+                            pool_pre_ping=True, pool_recycle=1800, hide_parameters=True)
 
 _metadata = MetaData()
 # Django 的 BigAutoField 在 Postgres 是 bigint；SQLite（測試）只有 INTEGER PRIMARY KEY 才會自動編號。

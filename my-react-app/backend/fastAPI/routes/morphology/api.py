@@ -40,5 +40,5 @@ async def analyze_endpoint(request: Request, body: AnalyzeRequest):
         return JSONResponse({"detail": str(e)}, status_code=400)
     except Exception:
         # 原始例外訊息（可能含 SQL、內部路徑）只記 log，不回給 client。
-        logger.error("[morphology] 分析失敗\n%s", request.url, exc_info=True)
+        logger.error("[morphology] 分析失敗\n%s", request.url.path, exc_info=True)
         return JSONResponse({"detail": "詞形分析暫時無法使用，請稍後再試"}, status_code=503)

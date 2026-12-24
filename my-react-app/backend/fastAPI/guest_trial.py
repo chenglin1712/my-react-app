@@ -67,6 +67,7 @@ _engine = None
 if _database_url:
     _engine = create_engine(
         _database_url,
+        hide_parameters=True,  # 例外訊息不帶參數值
         pool_size=2, max_overflow=3, pool_timeout=5,
         pool_pre_ping=True, pool_recycle=1800,
         # 稽核 BE4-06：資料庫連不上時最多等 3 秒
