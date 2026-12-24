@@ -174,7 +174,7 @@ async def translate_endpoint(request: Request, body: TranslateRequest, db: Sessi
         # 原始例外訊息（可能含 LLM API 回應細節、內部路徑）只記 log，不回給
         # client，比照 AIModel/views.py 對 tayal_chat 的既有處理。
         # 逾時／限流／斷路器開啟時回對應的狀態碼（504／429／503），其餘維持 502。
-        logger.error("[translation] 處理失敗\n%s", request.url, exc_info=True)
+        logger.error("[translation] 處理失敗\n%s", request.url.path, exc_info=True)
         status_code, _ = classify_llm_error(e)
         return JSONResponse({"detail": "翻譯服務暫時無法回應，請稍後再試"}, status_code=status_code)
     finally:

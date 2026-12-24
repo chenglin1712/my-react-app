@@ -42,6 +42,7 @@ _engine = None
 if _database_url:
     _engine = create_engine(
         _database_url,
+        hide_parameters=True,  # 例外訊息不帶參數值
         pool_size=2, max_overflow=3, pool_timeout=5,
         pool_pre_ping=True, pool_recycle=1800,
     )
