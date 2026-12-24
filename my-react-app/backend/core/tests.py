@@ -144,7 +144,7 @@ class SentryInitTest(TestCase):
         self.assertEqual(collection["cookies"], {"mode": "off"})
         self.assertEqual(collection["gen_ai"], {"inputs": False, "outputs": False})
         self.assertFalse(collection["database_query_data"])
-        self.assertEqual(collection["stack_frame_variables"]["mode"], "denylist")
+        self.assertIs(collection["stack_frame_variables"], False)
         self.assertFalse(options["attach_stacktrace"])
 
 

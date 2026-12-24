@@ -16,7 +16,9 @@ from config.debug_flag import is_debug
 # （使用者身分、cookie、請求／回應內容、AI 對話內容、資料庫參數），這裡逐項關掉。
 # 和原本 send_default_pii=False 的差異：請求內容（request body）原本會附上，現在不附（較嚴格，除錯時少一項資料）。
 # cookie 不能照官方遷移指南用 denylist：舊版完全不送，denylist 只會遮掉名字符合的。
-# 堆疊裡的區域變數仍會送出（和原本一樣），只用 denylist 依名稱過濾密碼、token 等。
+# 堆疊裡的區域變數一律不收（stack_frame_variables=False）：框架內部的 scope／request／body 變數裡有
+# Authorization、cookie 與請求內容，上面那些欄位的開關擋不到，依名稱過濾也比對不到（ASGI 的 header 是一串 pair）。
+# 代價是 Sentry 上只看得到出錯位置與原始碼前後幾行，看不到當下的變數值。
 _DENY_PERSONAL = {"mode": "denylist", "terms": ["forwarded", "-ip", "remote-", "via", "-user"]}
 DATA_COLLECTION = {
     "user_info": False,
@@ -29,7 +31,7 @@ DATA_COLLECTION = {
     "http_headers": {"request": _DENY_PERSONAL},
     "cookies": {"mode": "off"},
     "url_query_params": _DENY_PERSONAL,
-    "stack_frame_variables": {"mode": "denylist", "terms": ["cookie", "ip_address", "remote_addr", "forwarded", "real_ip"]},
+    "stack_frame_variables": False,
 }
 
 
