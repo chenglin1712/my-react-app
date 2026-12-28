@@ -10,7 +10,7 @@ django-redis==7.0.0
 redis==8.2.1
 
 # FastAPI / ASGI
-fastapi==0.168.3
+fastapi==0.168.5
 uvicorn==0.58.0
 python-multipart==0.0.37
 starlette==1.11.2
@@ -28,7 +28,7 @@ firebase-admin==7.8.0
 cryptography==51.0.1
 
 # AI / ML
-anthropic==2.23.0
+anthropic==2.25.0
 # torch/torchaudio must be installed together from pytorch.org with matching CUDA version.
 # Example (CPU): pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 # 這兩個不在 requirements.lock 裡（要從 PyTorch 自己的 index 裝）。
